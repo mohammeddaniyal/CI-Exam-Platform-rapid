@@ -1,0 +1,53 @@
+import { NextResponse } from 'next/server';
+import { ExamRepository } from '@/lib/data/exam-repository';
+import { generateStudentReportPDF, generateInstructorReportPDF } from '@/lib/pdf/report-generator';
+
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ submissionId: string }> }
+) {
+  try {
+    const { submissionId } = await params;
+    const { searchParams } = new URL(request.url);
+    const type = searchParams.get('type') || 'student';
+
+    const submission = ExamRepository.getSubmission(submissionId);
+    if (!submission) {
+      return NextResponse.json({ error: 'Submission not found' }, { status: 404 });
+    }
+
+    const exam = ExamRepository.getExam(submission.examId);
+    if (!exam) {
+      return NextResponse.json({ error: 'Examination not found' }, { status: 404 });
+    }
+
+    const report = ExamRepository.getEvaluationReport(submissionId);
+    if (!report) {
+      return NextResponse.json({ error: 'Evaluation report could not be generated' }, { status: 404 });
+    }
+
+    const sanitizedName = (submission.studentName || 'Candidate').replace(/[^a-zA-Z0-9_-]/g, '_');
+
+    let pdfBytes: Uint8Array;
+    let filename: string;
+
+    if (type === 'instructor') {
+      pdfBytes = generateInstructorReportPDF(report, exam, submission);
+      filename = `Code-Impact-Instructor-Audit-${sanitizedName}-${submissionId}.pdf`;
+    } else {
+      pdfBytes = generateStudentReportPDF(report, exam);
+      filename = `Code-Impact-Student-Report-${sanitizedName}-${submissionId}.pdf`;
+    }
+
+    return new Response(pdfBytes as unknown as BodyInit, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+      },
+    });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message || 'Failed to generate PDF report' }, { status: 500 });
+  }
+}

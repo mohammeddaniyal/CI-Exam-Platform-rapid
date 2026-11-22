@@ -1,0 +1,533 @@
+'use client';
+
+import React, { useEffect, useState, use } from 'react';
+import Link from 'next/link';
+import { ExamSubmission, Exam } from '@/types/exam';
+import { SubmissionEvaluationReport, QuestionEvaluationResult } from '@/types/question';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { QuestionContent } from '@/components/content/question-content';
+import { InlineContent } from '@/components/content/inline-content';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  Download,
+  FileText,
+  Save,
+  CheckSquare,
+  Code2,
+  Eye,
+  Check,
+  ChevronDown,
+  ChevronUp
+} from 'lucide-react';
+
+export default function InstructorSubmissionDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = use(params);
+  const [submission, setSubmission] = useState<ExamSubmission | null>(null);
+  const [exam, setExam] = useState<Exam | null>(null);
+  const [report, setReport] = useState<SubmissionEvaluationReport | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Rubric grading state per practical question: { [questionId]: { [criterionId]: number } }
+  const [rubricScores, setRubricScores] = useState<Record<string, Record<string, number>>>({});
+  const [instructorFeedback, setInstructorFeedback] = useState<Record<string, string>>({});
+  const [isSaving, setIsSaving] = useState<string | null>(null);
+  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
+  const [isFinalizing, setIsFinalizing] = useState(false);
+  const [showObjectiveDetails, setShowObjectiveDetails] = useState(false);
+
+  useEffect(() => {
+    async function loadSubmission() {
+      try {
+        const res = await fetch(`/api/submissions/${id}`);
+        const data = await res.json();
+
+        if (data.submission) {
+          setSubmission(data.submission);
+          setExam(data.exam);
+          setReport(data.report);
+
+          // Initialize rubric scores from existing practicalGrades if any
+          if (data.submission.practicalGrades) {
+            const initialScores: Record<string, Record<string, number>> = {};
+            const initialFeedback: Record<string, string> = {};
+
+            for (const [qId, grade] of Object.entries(data.submission.practicalGrades as Record<string, any>)) {
+              initialScores[qId] = grade.criteriaMarks || {};
+              if (grade.feedback) {
+                initialFeedback[qId] = grade.feedback;
+              }
+            }
+            setRubricScores(initialScores);
+            setInstructorFeedback(initialFeedback);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load submission details', err);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    loadSubmission();
+  }, [id]);
+
+  if (isLoading) {
+    return (
+      <div className="py-20 text-center text-sm text-gray-500">
+        Loading candidate submission audit...
+      </div>
+    );
+  }
+
+  if (!submission || !exam) {
+    return (
+      <div className="py-20 text-center space-y-4">
+        <p className="text-sm text-gray-600">Candidate submission not found.</p>
+        <Link href="/instructor/submissions">
+          <Button variant="outline" size="sm">
+            Back to Submissions
+          </Button>
+        </Link>
+      </div>
+    );
+  }
+
+  const practicalQuestions = report?.questionResults.filter(q => q.type === 'practical') || [];
+  const objectiveQuestions = report?.questionResults.filter(q => q.type !== 'practical') || [];
+  const isPendingReview = Boolean(submission.isPendingReview || submission.evaluationStatus === 'needs_manual_review');
+  const isFinalized = submission.evaluationStatus === 'finalized';
+
+  const handleScoreChange = (qId: string, criterionId: string, value: number, maxMarks: number) => {
+    const validVal = isNaN(value) ? 0 : Math.max(0, Math.min(maxMarks, value));
+    setRubricScores(prev => ({
+      ...prev,
+      [qId]: {
+        ...(prev[qId] || {}),
+        [criterionId]: validVal
+      }
+    }));
+  };
+
+  const handleSaveGrade = async (qId: string) => {
+    setIsSaving(qId);
+    setSaveSuccess(null);
+    try {
+      const criteriaMarks = rubricScores[qId] || {};
+      const feedback = instructorFeedback[qId] || '';
+
+      const res = await fetch(`/api/submissions/${id}/grade`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          questionId: qId,
+          criteriaMarks,
+          feedback
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to save practical grade');
+      }
+
+      setSubmission(data.submission);
+      setReport(data.report);
+      setSaveSuccess(qId);
+      setTimeout(() => setSaveSuccess(null), 4000);
+    } catch (err: any) {
+      alert(err.message || 'Error saving practical grade');
+    } finally {
+      setIsSaving(null);
+    }
+  };
+
+  const handleFinalizeEvaluation = async () => {
+    if (!confirm('Are you sure you want to finalize this examination evaluation? Once finalized, the student result becomes authoritative.')) {
+      return;
+    }
+
+    setIsFinalizing(true);
+    try {
+      const res = await fetch(`/api/submissions/${id}/grade`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'finalize' })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to finalize evaluation');
+      }
+
+      setSubmission(data.submission);
+      alert('Examination evaluation finalized successfully.');
+    } catch (err: any) {
+      alert(err.message || 'Error finalizing evaluation');
+    } finally {
+      setIsFinalizing(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6 max-w-5xl mx-auto pb-16">
+      {/* Back button and breadcrumb */}
+      <div className="flex items-center justify-between">
+        <Link href="/instructor/submissions">
+          <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-gray-600">
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to Submissions
+          </Button>
+        </Link>
+
+        <div className="flex items-center gap-2">
+          <a href={`/api/reports/${id}?type=instructor`} download>
+            <Button variant="outline" size="sm" className="gap-1.5 text-xs">
+              <FileText className="w-3.5 h-3.5" /> Instructor Audit (PDF)
+            </Button>
+          </a>
+          <a href={`/api/reports/${id}?type=student`} download>
+            <Button variant="outline" size="sm" className="gap-1.5 text-xs">
+              <Download className="w-3.5 h-3.5" /> Student Report (PDF)
+            </Button>
+          </a>
+          {!isFinalized && (
+            <Button
+              size="sm"
+              onClick={handleFinalizeEvaluation}
+              disabled={isFinalizing}
+              className="gap-1.5 text-xs bg-green-600 hover:bg-green-700 text-white"
+            >
+              <Check className="w-3.5 h-3.5" /> {isFinalizing ? 'Finalizing...' : 'Finalize Result'}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Candidate Audit Summary Card */}
+      <Card className="overflow-hidden border-gray-200 shadow-sm">
+        <div className="p-6 bg-white border-b border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-xl font-bold text-gray-900">{submission.studentName}</h1>
+              {isFinalized ? (
+                <Badge variant="success">Finalized</Badge>
+              ) : isPendingReview ? (
+                <Badge variant="warning">Pending Practical Review</Badge>
+              ) : (
+                <Badge variant="default">Evaluated</Badge>
+              )}
+            </div>
+            <p className="text-xs text-gray-500 mt-1">
+              Examination: <strong className="text-gray-800">{exam.title}</strong> &bull; Submission ID: <code className="bg-gray-100 px-1 py-0.5 rounded text-[11px]">{submission.id}</code>
+            </p>
+          </div>
+
+          <div className="text-right">
+            <div className="text-2xl font-extrabold text-gray-900">
+              {submission.marksObtained ?? 0} <span className="text-sm font-normal text-gray-400">/ {submission.totalMarks}</span>
+            </div>
+            <div className="text-xs font-semibold text-blue-600">
+              {submission.percentage ?? 0}% &bull; {submission.passed ? 'PASSED' : 'NEEDS REVISION'}
+            </div>
+          </div>
+        </div>
+
+        <div className="p-6 bg-gray-50/50 grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+          <div>
+            <span className="text-gray-500 block">Candidate Email</span>
+            <span className="font-semibold text-gray-800">{submission.studentEmail || 'None provided'}</span>
+          </div>
+          <div>
+            <span className="text-gray-500 block">Candidate Student ID</span>
+            <span className="font-semibold text-gray-800">{submission.studentId || 'None provided'}</span>
+          </div>
+          <div>
+            <span className="text-gray-500 block">Auto-Scored (Objective)</span>
+            <span className="font-semibold text-gray-800">{submission.autoMarksObtained ?? 0} pts</span>
+          </div>
+          <div>
+            <span className="text-gray-500 block">Manually Scored (Practical)</span>
+            <span className="font-semibold text-gray-800">{submission.manualMarksObtained ?? 0} pts</span>
+          </div>
+        </div>
+      </Card>
+
+      {/* Practical Coding Manual Grading Section */}
+      {practicalQuestions.length > 0 && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+              <Code2 className="w-5 h-5 text-blue-600" />
+              Practical Coding Tasks ({practicalQuestions.length})
+            </h2>
+            <span className="text-xs text-gray-500">
+              Score student code against predefined rubrics
+            </span>
+          </div>
+
+          {practicalQuestions.map((q, idx) => {
+            const studentCode = (q.studentAnswer && typeof q.studentAnswer === 'object' && !Array.isArray(q.studentAnswer))
+              ? (q.studentAnswer as { html?: string; css?: string })
+              : { html: '', css: '' };
+            const qRubric = rubricScores[q.questionId] || {};
+            const qFeedback = instructorFeedback[q.questionId] ?? (submission.practicalGrades?.[q.questionId]?.feedback || '');
+            const criteria = q.criterionResults || [];
+            const currentTotalAwarded = criteria.reduce((sum, c) => sum + (qRubric[c.criterionId] ?? c.marksAwarded ?? 0), 0);
+
+            // Create live sandboxed HTML preview document
+            const previewDoc = `
+              <!DOCTYPE html>
+              <html>
+                <head>
+                  <meta charset="utf-8">
+                  <style>
+                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 12px; margin: 0; background: #fff; }
+                    ${studentCode.css || ''}
+                  </style>
+                </head>
+                <body>
+                  ${studentCode.html || '<p style="color:#999;font-size:12px;">No HTML submitted.</p>'}
+                </body>
+              </html>
+            `;
+
+            return (
+              <Card key={q.questionId} className="border-gray-200 overflow-hidden shadow-sm">
+                <CardHeader className="bg-gray-50 border-b border-gray-200 py-3 px-6">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <CardTitle className="text-sm font-bold text-gray-900">
+                        Task #{idx + 1}: {q.topic} &mdash; {q.concept}
+                      </CardTitle>
+                      <CardDescription className="text-xs text-gray-500 mt-0.5">
+                        Question ID: {q.questionId} &bull; Maximum Marks: {q.marksAvailable} pts
+                      </CardDescription>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-xs font-bold text-gray-700">
+                        Marks Awarded: {currentTotalAwarded} / {q.marksAvailable} pts
+                      </span>
+                    </div>
+                  </div>
+                </CardHeader>
+
+                <CardContent className="p-6 space-y-6">
+                  {/* Task Statement */}
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1.5">
+                      Problem Statement
+                    </h3>
+                    <div className="text-xs text-gray-800 bg-gray-50 p-3.5 rounded-lg border border-gray-200 font-medium">
+                      <QuestionContent statement={q.statement || q.explanation} />
+                    </div>
+                  </div>
+
+                  {/* Student Code & Sandboxed Preview Side by Side */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {/* Code tabs */}
+                    <div className="space-y-3">
+                      <div>
+                        <div className="text-xs font-semibold text-gray-700 mb-1 flex items-center justify-between">
+                          <span>Submitted HTML</span>
+                          <span className="text-[10px] text-gray-400">index.html</span>
+                        </div>
+                        <pre className="p-3 bg-gray-900 text-gray-100 rounded-lg text-xs font-mono overflow-x-auto max-h-48 border border-gray-800">
+                          <code>{studentCode.html || '<!-- No HTML submitted -->'}</code>
+                        </pre>
+                      </div>
+
+                      <div>
+                        <div className="text-xs font-semibold text-gray-700 mb-1 flex items-center justify-between">
+                          <span>Submitted CSS</span>
+                          <span className="text-[10px] text-gray-400">style.css</span>
+                        </div>
+                        <pre className="p-3 bg-gray-900 text-gray-100 rounded-lg text-xs font-mono overflow-x-auto max-h-48 border border-gray-800">
+                          <code>{studentCode.css || '/* No CSS submitted */'}</code>
+                        </pre>
+                      </div>
+                    </div>
+
+                    {/* Safe Sandboxed Iframe Preview */}
+                    <div>
+                      <div className="text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1.5">
+                        <Eye className="w-3.5 h-3.5 text-blue-600" />
+                        <span>Live Sandboxed Preview</span>
+                      </div>
+                      <div className="border border-gray-200 rounded-lg overflow-hidden bg-white shadow-inner h-[260px]">
+                        <iframe
+                          title={`Preview for ${q.questionId}`}
+                          sandbox="allow-scripts"
+                          srcDoc={previewDoc}
+                          className="w-full h-full border-0"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Predefined Rubric Scoring Form */}
+                  <div className="pt-4 border-t border-gray-200 space-y-4">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center justify-between">
+                      <span>Evaluation Rubric Criteria</span>
+                      <span className="text-blue-600 normal-case">
+                        Total Criteria Sum: {currentTotalAwarded} / {q.marksAvailable} pts
+                      </span>
+                    </h3>
+
+                    <div className="space-y-2">
+                      {criteria.map(crit => {
+                        const score = qRubric[crit.criterionId] ?? crit.marksAwarded ?? 0;
+
+                        return (
+                          <div
+                            key={crit.criterionId}
+                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-lg border border-gray-200 bg-gray-50/50"
+                          >
+                            <div className="flex-1">
+                              <span className="text-xs font-semibold text-gray-800 block">
+                                {crit.description}
+                              </span>
+                              <span className="text-[11px] text-gray-500">
+                                Maximum: {crit.maxMarks} points
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <label htmlFor={`score-${crit.criterionId}`} className="text-xs text-gray-600">Points Awarded:</label>
+                              <input
+                                id={`score-${crit.criterionId}`}
+                                type="number"
+                                min={0}
+                                max={crit.maxMarks}
+                                step={0.5}
+                                value={score}
+                                onChange={e => handleScoreChange(q.questionId, crit.criterionId, parseFloat(e.target.value), crit.maxMarks)}
+                                className="w-20 px-2 py-1 text-xs border border-gray-300 rounded font-semibold text-right outline-none focus:border-blue-500"
+                              />
+                              <span className="text-xs text-gray-400">/ {crit.maxMarks}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Instructor Feedback Input */}
+                    <div className="pt-2">
+                      <label htmlFor={`feedback-${q.questionId}`} className="block text-xs font-semibold text-gray-700 mb-1">
+                        Instructor Feedback for Student
+                      </label>
+                      <textarea
+                        id={`feedback-${q.questionId}`}
+                        rows={2}
+                        placeholder="Add constructive feedback on the student's code structure, semantic HTML, or styling..."
+                        value={qFeedback}
+                        onChange={e => setInstructorFeedback(prev => ({ ...prev, [q.questionId]: e.target.value }))}
+                        className="w-full text-xs p-2.5 border border-gray-200 rounded-lg outline-none focus:border-blue-500"
+                      />
+                    </div>
+
+                    {/* Save Grade Button */}
+                    <div className="flex items-center justify-between pt-2">
+                      <div>
+                        {saveSuccess === q.questionId && (
+                          <span className="text-xs font-semibold text-green-600 flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Practical grade saved successfully!
+                          </span>
+                        )}
+                      </div>
+
+                      <Button
+                        size="sm"
+                        onClick={() => handleSaveGrade(q.questionId)}
+                        disabled={isSaving === q.questionId}
+                        className="gap-1.5 text-xs bg-blue-600 hover:bg-blue-700 text-white"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        {isSaving === q.questionId ? 'Saving Grade...' : 'Save Practical Grade'}
+                      </Button>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Objective Questions Audit (Collapsible) */}
+      <Card className="border-gray-200 overflow-hidden shadow-sm">
+        <CardHeader
+          onClick={() => setShowObjectiveDetails(!showObjectiveDetails)}
+          className="bg-gray-50 border-b border-gray-200 py-3.5 px-6 cursor-pointer hover:bg-gray-100 transition-colors"
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="text-sm font-bold text-gray-900 flex items-center gap-2">
+                <span>Objective Questions Audit ({objectiveQuestions.length} Questions)</span>
+              </CardTitle>
+              <CardDescription className="text-xs text-gray-500 mt-0.5">
+                Automatically scored via deterministic engine: {submission.autoMarksObtained ?? 0} pts awarded
+              </CardDescription>
+            </div>
+            <Button variant="ghost" size="sm" className="p-1 h-7">
+              {showObjectiveDetails ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </Button>
+          </div>
+        </CardHeader>
+
+        {showObjectiveDetails && (
+          <CardContent className="p-6 divide-y divide-gray-100">
+            {objectiveQuestions.map((q, idx) => {
+              const studentAnswerStr = typeof q.studentAnswer === 'object' && q.studentAnswer !== null
+                ? JSON.stringify(q.studentAnswer)
+                : String(q.studentAnswer ?? 'None (Unanswered)');
+
+              const correctAnswerStr = typeof q.correctAnswer === 'object' && q.correctAnswer !== null
+                ? JSON.stringify(q.correctAnswer)
+                : String(q.correctAnswer);
+
+              return (
+                <div key={q.questionId} className="py-4 first:pt-0 last:pb-0 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-gray-900">
+                      Q{idx + 1}. [{q.domain.toUpperCase()}] {q.topic} &mdash; {q.concept}
+                    </span>
+                    <Badge variant={q.isCorrect ? 'success' : q.isPartiallyCorrect ? 'warning' : 'error'}>
+                      {q.marksAwarded} / {q.marksAvailable} pts
+                    </Badge>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 bg-gray-50 p-2.5 rounded-lg border border-gray-200">
+                    <div>
+                      <span className="text-[11px] font-semibold text-gray-500 block">Candidate Answer:</span>
+                      <span className={q.isCorrect ? 'text-green-700 font-mono font-medium' : 'text-red-700 font-mono font-medium'}>
+                        {studentAnswerStr}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-semibold text-gray-500 block">Expected Answer:</span>
+                      <span className="text-gray-900 font-mono font-medium">
+                        {correctAnswerStr}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="text-[11px] text-gray-600 bg-gray-50/80 p-2.5 rounded border border-gray-200">
+                    <strong className="text-gray-700 block mb-1">Curriculum Rule &amp; Explanation:</strong>
+                    <QuestionContent statement={q.explanation} className="text-xs text-gray-700" />
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        )}
+      </Card>
+    </div>
+  );
+}

@@ -1,0 +1,254 @@
+'use client';
+
+import React, { useEffect, useState, use } from 'react';
+import Link from 'next/link';
+import { ExamSubmission } from '@/types/exam';
+import { CodeImpactLogo } from '@/components/brand/logo';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { CheckCircle2, Award, Clock, ArrowRight, Home, Download, AlertTriangle, FileText } from 'lucide-react';
+
+export default function ExamResultPage({
+  params,
+}: {
+  params: Promise<{ id: string; submissionId: string }>;
+}) {
+  const { id, submissionId } = use(params);
+  const [submission, setSubmission] = useState<ExamSubmission | null>(null);
+  const [report, setReport] = useState<any>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function fetchResultWithRetry(retries = 3, delay = 400) {
+      for (let attempt = 1; attempt <= retries; attempt++) {
+        try {
+          const res = await fetch(`/api/submissions/${submissionId}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (data.submission && isMounted) {
+              setSubmission(data.submission);
+              if (data.report) setReport(data.report);
+              setErrorMsg(null);
+              setIsLoading(false);
+              return;
+            }
+          }
+        } catch {
+          // Retry on network glitch
+        }
+
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, delay));
+        }
+      }
+
+      if (isMounted) {
+        setErrorMsg('The examination submission could not be retrieved.');
+        setIsLoading(false);
+      }
+    }
+
+    fetchResultWithRetry();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [submissionId]);
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 text-gray-500 text-sm">
+        Calculating assessment results...
+      </div>
+    );
+  }
+
+  if (!submission) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[#FAFAFA]">
+        <Card className="max-w-md w-full text-center p-6 space-y-4">
+          <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
+          <h2 className="text-lg font-bold text-gray-900">Submission Notice</h2>
+          <p className="text-sm text-gray-600">
+            {errorMsg || 'We could not load your submission details.'}
+          </p>
+          <div className="flex justify-center gap-3 pt-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => window.location.reload()}
+            >
+              Retry Loading
+            </Button>
+            <Link href="/">
+              <Button size="sm">Return Home</Button>
+            </Link>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  const isPassed = submission.passed !== undefined ? submission.passed : (submission.percentage || 0) >= 60;
+  const isPendingPractical = Boolean(submission.isPendingReview || submission.evaluationStatus === 'needs_manual_review');
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FAFAFA]">
+      <header className="border-b border-gray-200 bg-white py-4 px-6">
+        <div className="max-w-4xl mx-auto flex items-center justify-between">
+          <CodeImpactLogo size="md" />
+          <Badge variant={isPendingPractical ? 'warning' : 'success'}>
+            {isPendingPractical ? 'Submitted (Practical Pending)' : 'Submitted & Evaluated'}
+          </Badge>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-xl mx-auto w-full px-6 py-10 flex flex-col justify-center">
+        <Card className="text-center overflow-hidden shadow-sm">
+          <div className="p-8 pb-6 space-y-4">
+            <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto ${
+              isPendingPractical ? 'bg-amber-100 text-amber-600' : 'bg-green-100 text-green-600'
+            }`}>
+              {isPendingPractical ? <AlertTriangle className="w-8 h-8" /> : <CheckCircle2 className="w-8 h-8" />}
+            </div>
+
+            <h1 className="text-2xl font-extrabold text-gray-900">
+              Examination Completed!
+            </h1>
+            <p className="text-sm text-gray-600">
+              Thank you, <strong className="text-gray-900">{submission.studentName}</strong>. Your examination has been recorded.
+            </p>
+
+            {/* Provisional Warning Notice if practical review is pending */}
+            {isPendingPractical && (
+              <div className="text-left bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-800 space-y-1">
+                <div className="font-bold flex items-center gap-1.5 text-amber-900">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  Provisional Score — Practical Evaluation Pending
+                </div>
+                <p className="text-amber-700 leading-relaxed">
+                  Your objective questions have been deterministically evaluated. Practical coding questions require manual rubric evaluation by your instructor. Your final score will be updated upon review completion.
+                </p>
+              </div>
+            )}
+
+            {/* Scorecard Box */}
+            <div className="my-6 p-6 bg-gray-50 rounded-2xl border border-gray-200 space-y-3">
+              <div className="text-xs uppercase font-bold tracking-wider text-gray-500">
+                Score Summary {isPendingPractical && '(Provisional)'}
+              </div>
+              <div className="text-4xl font-extrabold text-gray-900 tracking-tight">
+                {submission.marksObtained} <span className="text-xl text-gray-400 font-normal">/ {submission.totalMarks}</span>
+              </div>
+              <div className="flex items-center justify-center gap-2">
+                <span className="text-base font-bold text-blue-600">
+                  {submission.percentage}%
+                </span>
+                <span className="text-gray-300">&bull;</span>
+                <Badge variant={isPendingPractical ? 'warning' : isPassed ? 'success' : 'error'}>
+                  {isPendingPractical ? 'PROVISIONAL' : isPassed ? 'PASSED' : 'NEEDS REVISION'}
+                </Badge>
+              </div>
+
+              {/* Sub-scores: auto vs manual */}
+              <div className="pt-2 border-t border-gray-200 grid grid-cols-2 gap-2 text-xs text-gray-500">
+                <div>
+                  Objective Score: <strong className="text-gray-800">{submission.autoMarksObtained ?? submission.marksObtained} pts</strong>
+                </div>
+                <div>
+                  Practical Score: <strong className="text-gray-800">
+                    {submission.manualMarksObtained !== undefined ? `${submission.manualMarksObtained} pts` : isPendingPractical ? 'Pending' : '0 pts'}
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            {/* Dynamic Section Performance Breakdown */}
+            {report?.sectionBreakdown && Object.keys(report.sectionBreakdown).length > 0 && (
+              <div className="text-left bg-white p-4 rounded-xl border border-gray-200 text-xs space-y-3">
+                <div className="font-bold text-gray-900 uppercase tracking-wider text-[11px] flex items-center justify-between">
+                  <span>Section Performance Breakdown</span>
+                  <span className="text-gray-400 font-normal">7 Sections</span>
+                </div>
+                <div className="space-y-2.5">
+                  {Object.values(report.sectionBreakdown).map((sec: any) => (
+                    <div key={sec.sectionId} className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <div className="truncate pr-2">
+                          <span className="font-medium text-gray-800">{sec.title}</span>
+                          <span className="text-gray-400 ml-1.5 text-[10px]">({sec.questionsCount} Qs)</span>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <span className="font-bold text-gray-900">{sec.marksObtained} / {sec.marksAvailable} pts</span>
+                          <span className="text-gray-500 ml-1.5 text-[11px] font-semibold">({sec.percentage}%)</span>
+                        </div>
+                      </div>
+                      <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
+                        <div
+                          className={`h-1.5 rounded-full transition-all duration-300 ${
+                            sec.percentage >= 80
+                              ? 'bg-emerald-500'
+                              : sec.percentage >= 50
+                              ? 'bg-blue-600'
+                              : 'bg-amber-500'
+                          }`}
+                          style={{ width: `${Math.min(100, Math.max(0, sec.percentage))}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Timing Stats */}
+            <div className="grid grid-cols-2 gap-3 text-left bg-white p-4 rounded-xl border border-gray-100 text-xs text-gray-600">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-gray-400" />
+                <span>Time Used: <strong>{Math.round((submission.timeUsedSeconds || 0) / 60)} mins</strong></span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Award className="w-4 h-4 text-gray-400" />
+                <span>Status: <strong className={isPendingPractical ? 'text-amber-600' : 'text-green-700'}>
+                  {isPendingPractical ? 'Provisional' : 'Authoritative'}
+                </strong></span>
+              </div>
+            </div>
+
+            {/* Download PDF Action Card */}
+            <div className="pt-3 space-y-2">
+              <a
+                href={`/api/reports/${submissionId}?type=student`}
+                download
+                className="block w-full"
+              >
+                <Button className="w-full gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-sm">
+                  <Download className="w-4 h-4" /> Download Performance Report (PDF)
+                </Button>
+              </a>
+              <p className="text-[11px] text-gray-400">
+                Official Code Impact Performance Report &bull; Includes topic breakdown and diagnostic insights.
+              </p>
+            </div>
+          </div>
+
+          <CardFooter className="justify-center border-t border-gray-100 bg-gray-50/50 py-3">
+            <Link href="/">
+              <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-gray-600">
+                <Home className="w-3.5 h-3.5" /> Return to Home
+              </Button>
+            </Link>
+          </CardFooter>
+        </Card>
+      </main>
+
+      <footer className="border-t border-gray-200 bg-white py-4 text-center text-xs text-gray-400">
+        Code Impact &copy; 2026.
+      </footer>
+    </div>
+  );
+}

@@ -1,0 +1,983 @@
+'use client';
+
+import React, { useState, useEffect, useRef, use } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { StudentExamSession, SanitizedQuestion, ExamSubmission } from '@/types/exam';
+import { CodeImpactLogo } from '@/components/brand/logo';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Card } from '@/components/ui/card';
+import { QuestionContent } from '@/components/content/question-content';
+import { InlineContent } from '@/components/content/inline-content';
+import { formatTimeRemaining } from '@/lib/utils';
+import {
+  Clock,
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  Send,
+  AlertTriangle,
+  CheckCircle2,
+  RefreshCw,
+  Play,
+  ArrowUp,
+  ArrowDown,
+  Layers
+} from 'lucide-react';
+
+export default function TakeExamPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = use(params);
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const submissionId = searchParams.get('sub');
+
+  const [session, setSession] = useState<StudentExamSession | null>(null);
+  const [submission, setSubmission] = useState<ExamSubmission | null>(null);
+  const [currentIndex, setCurrentIndex] = useState(0);
+
+  // State: student answers by questionId
+  const [answers, setAnswers] = useState<Record<string, any>>({});
+  const [reviews, setReviews] = useState<Record<string, boolean>>({});
+
+  // Practical code state for current question
+  const [practicalCode, setPracticalCode] = useState<{ html: string; css: string }>({ html: '', css: '' });
+  const [practicalTab, setPracticalTab] = useState<'html' | 'css'>('html');
+  const [previewSrc, setPreviewSrc] = useState<string>('');
+
+  // Timer state in seconds remaining
+  const [secondsRemaining, setSecondsRemaining] = useState<number>(1800);
+  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
+
+  // Confirmation modal state
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isMobilePaletteOpen, setIsMobilePaletteOpen] = useState(false);
+
+  // 1. Initial Load: Fetch exam session and existing submission state
+  useEffect(() => {
+    if (!submissionId) {
+      router.push(`/exam/${id}`);
+      return;
+    }
+
+    async function init() {
+      try {
+        const [examRes, subRes] = await Promise.all([
+          fetch(`/api/exams/${id}`),
+          fetch(`/api/submissions/${submissionId}`),
+        ]);
+
+        const examData = await examRes.json();
+        const subData = await subRes.json();
+
+        if (!examRes.ok || !subRes.ok) {
+          throw new Error('Failed to load active exam session.');
+        }
+
+        const sub = subData.submission as ExamSubmission;
+        if (sub.status === 'submitted' || sub.status === 'evaluated') {
+          router.push(`/exam/${id}/result/${submissionId}`);
+          return;
+        }
+
+        setSession(examData.session);
+        setSubmission(sub);
+
+        // Hydrate saved answers
+        const savedAnswers: Record<string, any> = {};
+        const savedReviews: Record<string, boolean> = {};
+
+        for (const [qId, a] of Object.entries(sub.answers || {})) {
+          savedAnswers[qId] = a.value;
+          if (a.markedForReview) {
+            savedReviews[qId] = true;
+          }
+        }
+        setAnswers(savedAnswers);
+        setReviews(savedReviews);
+
+        // Compute remaining timer from server deadline
+        const deadline = new Date(sub.deadlineAt).getTime();
+        const now = Date.now();
+        const remaining = Math.max(0, Math.round((deadline - now) / 1000));
+        setSecondsRemaining(remaining);
+      } catch (err: any) {
+        setErrorMsg(err.message || 'Error initializing examination.');
+      }
+    }
+
+    init();
+  }, [id, submissionId, router]);
+
+  // 2. Countdown Timer Loop
+  useEffect(() => {
+    if (secondsRemaining <= 0) return;
+
+    const interval = setInterval(() => {
+      setSecondsRemaining((prev) => {
+        if (prev <= 1) {
+          clearInterval(interval);
+          handleAutoSubmit();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [secondsRemaining]);
+
+  // Current Question helper
+  const currentQuestion: SanitizedQuestion | undefined = session?.questions[currentIndex];
+
+  // Set practical starter code when switching to practical question
+  useEffect(() => {
+    if (currentQuestion && currentQuestion.type === 'practical') {
+      const existing = answers[currentQuestion.id];
+      if (existing && typeof existing === 'object' && ('html' in existing || 'css' in existing)) {
+        setPracticalCode(existing);
+        updatePreview(existing.html || '', existing.css || '');
+      } else {
+        const initial = {
+          html: currentQuestion.starterCode || '<div class="container">\n  <h1>Hello Code Impact</h1>\n</div>',
+          css: '/* Write your CSS styles here */\n',
+        };
+        setPracticalCode(initial);
+        updatePreview(initial.html, initial.css);
+      }
+    }
+  }, [currentIndex, currentQuestion]);
+
+  const updatePreview = (html: string, css: string) => {
+    const combined = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8">
+          <style>${css}</style>
+        </head>
+        <body style="margin: 12px; font-family: sans-serif;">
+          ${html}
+        </body>
+      </html>
+    `;
+    setPreviewSrc(combined);
+  };
+
+  // 3. Save Answer Handler (Debounced to Server & Local State)
+  const saveAnswer = async (questionId: string, val: any, isReview?: boolean) => {
+    if (!submissionId) return;
+
+    const newAnswers = { ...answers, [questionId]: val };
+    setAnswers(newAnswers);
+
+    const isMarked = isReview !== undefined ? isReview : reviews[questionId] || false;
+
+    setSaveStatus('saving');
+    try {
+      const res = await fetch(`/api/submissions/${submissionId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          questionId,
+          value: val,
+          markedForReview: isMarked,
+        }),
+      });
+
+      if (res.ok) {
+        setSaveStatus('saved');
+      } else {
+        setSaveStatus('error');
+      }
+    } catch {
+      setSaveStatus('error');
+    }
+  };
+
+  const toggleReview = (qId: string) => {
+    const updated = !reviews[qId];
+    setReviews({ ...reviews, [qId]: updated });
+    saveAnswer(qId, answers[qId], updated);
+  };
+
+  // Multi-select toggle
+  const toggleMultiSelectOption = (qId: string, optionId: string) => {
+    const existing: string[] = Array.isArray(answers[qId]) ? answers[qId] : [];
+    let updated: string[];
+    if (existing.includes(optionId)) {
+      updated = existing.filter((id) => id !== optionId);
+    } else {
+      updated = [...existing, optionId];
+    }
+    saveAnswer(qId, updated);
+  };
+
+  // Ordering question item swap handler
+  const moveOrderingItem = (qId: string, index: number, direction: 'up' | 'down') => {
+    const currentSeq: string[] = Array.isArray(answers[qId])
+      ? answers[qId]
+      : currentQuestion?.orderingItems?.map((i) => i.id) || [];
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= currentSeq.length) return;
+
+    const newSeq = [...currentSeq];
+    const temp = newSeq[index];
+    newSeq[index] = newSeq[targetIndex];
+    newSeq[targetIndex] = temp;
+    saveAnswer(qId, newSeq);
+  };
+
+  // Practical code change
+  const handlePracticalChange = (type: 'html' | 'css', content: string) => {
+    const updated = { ...practicalCode, [type]: content };
+    setPracticalCode(updated);
+    saveAnswer(currentQuestion!.id, updated);
+  };
+
+  // Auto-submit when timer expires
+  const handleAutoSubmit = async () => {
+    await submitFinalExam();
+  };
+
+  // Final submission
+  const submitFinalExam = async () => {
+    if (!submissionId) return;
+    setIsSubmitting(true);
+    setErrorMsg(null);
+
+    try {
+      const res = await fetch(`/api/submissions/${submissionId}`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to submit examination.');
+      }
+      router.push(`/exam/${id}/result/${submissionId}`);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Error submitting examination.');
+      setIsSubmitting(false);
+      setShowConfirmModal(false);
+    }
+  };
+
+  if (!session || !currentQuestion) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 text-gray-500 text-sm">
+        Loading examination...
+      </div>
+    );
+  }
+
+  // Answer stats for navigation and modal
+  const totalQuestions = session.questions.length;
+  const answeredCount = Object.keys(answers).filter((qId) => {
+    const val = answers[qId];
+    if (val === undefined || val === null || val === '') return false;
+    if (Array.isArray(val) && val.length === 0) return false;
+    return true;
+  }).length;
+  const unansweredCount = totalQuestions - answeredCount;
+  const reviewCount = Object.values(reviews).filter(Boolean).length;
+  const currentSection = session.sections?.find((s) => s.questionIds.includes(currentQuestion.id));
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
+      {/* Top Header Bar */}
+      <header className="border-b border-gray-200 bg-white sticky top-0 z-30 shadow-xs">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <CodeImpactLogo size="sm" />
+            <div className="hidden md:block h-5 w-px bg-gray-200" />
+            <span className="hidden md:block text-sm font-semibold text-gray-800 truncate max-w-xs">
+              {session.title}
+            </span>
+          </div>
+
+          {/* Center: Countdown Timer */}
+          <div
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg font-mono text-sm font-bold border transition-colors ${
+              secondsRemaining < 300
+                ? 'bg-red-50 text-red-600 border-red-200 animate-pulse'
+                : 'bg-gray-50 text-gray-800 border-gray-200'
+            }`}
+          >
+            <Clock className={`w-4 h-4 ${secondsRemaining < 300 ? 'text-red-500' : 'text-blue-600'}`} />
+            <span>{formatTimeRemaining(secondsRemaining)}</span>
+          </div>
+
+          {/* Right Action */}
+          <div className="flex items-center gap-3">
+            <span className="hidden sm:inline-block text-xs text-gray-400">
+              {saveStatus === 'saving' ? 'Saving...' : 'Auto-saved'}
+            </span>
+            <Button
+              size="sm"
+              variant="destructive"
+              className="gap-1.5 font-semibold text-xs"
+              onClick={() => setShowConfirmModal(true)}
+            >
+              <Send className="w-3.5 h-3.5" /> Submit Exam
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Examination Workspace */}
+      <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 py-6 flex flex-col lg:flex-row gap-6">
+        {/* Left / Top: Question Navigation Palette */}
+        <aside className="w-full lg:w-64 shrink-0 space-y-4">
+          <Card className="p-4">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <span className="text-xs font-bold uppercase tracking-wider text-gray-600">
+                Questions
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-blue-600">
+                  {answeredCount}/{totalQuestions}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsMobilePaletteOpen(!isMobilePaletteOpen)}
+                  className="lg:hidden text-xs font-semibold px-2 py-1 rounded bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors"
+                >
+                  {isMobilePaletteOpen ? 'Hide' : 'Show All'}
+                </button>
+              </div>
+            </div>
+
+            <div className={`${isMobilePaletteOpen ? 'block' : 'hidden lg:block'}`}>
+              {/* Section-grouped or flat grid of Question Buttons */}
+              {session.sections && session.sections.length > 0 ? (
+                <div className="space-y-4 pt-3 max-h-[calc(100vh-280px)] overflow-y-auto pr-1">
+                  {session.sections.map((sec) => {
+                    const secQuestions = sec.questionIds
+                      .map((qId) => ({
+                        q: session.questions.find((sq) => sq.id === qId),
+                        idx: session.questions.findIndex((sq) => sq.id === qId),
+                      }))
+                      .filter((item): item is { q: SanitizedQuestion; idx: number } => item.q !== undefined);
+
+                    if (secQuestions.length === 0) return null;
+
+                    const isCurrentSection = sec.id === currentSection?.id;
+                    const secAnsweredCount = secQuestions.filter(({ q }) => {
+                      const val = answers[q.id];
+                      return (
+                        val !== undefined &&
+                        val !== null &&
+                        val !== '' &&
+                        (!Array.isArray(val) || val.length > 0)
+                      );
+                    }).length;
+
+                    return (
+                      <div
+                        key={sec.id}
+                        className={`p-2.5 rounded-xl border transition-colors ${
+                          isCurrentSection
+                            ? 'border-blue-300 bg-blue-50/40'
+                            : 'border-gray-100 bg-gray-50/50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[11px] font-bold text-gray-700 pb-2">
+                          <span className="truncate max-w-[130px]" title={sec.title}>
+                            {sec.title}
+                          </span>
+                          <span className="text-gray-500 font-mono text-[10px]">
+                            {secAnsweredCount}/{secQuestions.length}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {secQuestions.map(({ q, idx }) => {
+                            const isCurrent = idx === currentIndex;
+                            const isAnswered =
+                              answers[q.id] !== undefined &&
+                              answers[q.id] !== null &&
+                              answers[q.id] !== '' &&
+                              (!Array.isArray(answers[q.id]) || answers[q.id].length > 0);
+                            const isReview = reviews[q.id];
+
+                            let btnStyle = 'bg-white text-gray-700 border-gray-200 hover:border-gray-400';
+                            if (isReview) {
+                              btnStyle = 'bg-amber-50 text-amber-700 border-amber-300 font-bold';
+                            } else if (isAnswered) {
+                              btnStyle = 'bg-green-50 text-green-700 border-green-300 font-semibold';
+                            }
+
+                            if (isCurrent) {
+                              btnStyle += ' ring-2 ring-blue-600 ring-offset-1 border-blue-600 font-extrabold';
+                            }
+
+                            return (
+                              <button
+                                key={q.id}
+                                onClick={() => {
+                                  setCurrentIndex(idx);
+                                  setIsMobilePaletteOpen(false);
+                                }}
+                                className={`h-8 rounded-lg border text-xs flex items-center justify-center transition-all relative ${btnStyle}`}
+                              >
+                                {idx + 1}
+                                {isReview && (
+                                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-500" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-4 gap-2 pt-3">
+                  {session.questions.map((q, idx) => {
+                    const isCurrent = idx === currentIndex;
+                    const isAnswered =
+                      answers[q.id] !== undefined &&
+                      answers[q.id] !== null &&
+                      answers[q.id] !== '' &&
+                      (!Array.isArray(answers[q.id]) || answers[q.id].length > 0);
+                    const isReview = reviews[q.id];
+
+                    let btnStyle = 'bg-white text-gray-700 border-gray-200 hover:border-gray-400';
+                    if (isReview) {
+                      btnStyle = 'bg-amber-50 text-amber-700 border-amber-300 font-bold';
+                    } else if (isAnswered) {
+                      btnStyle = 'bg-green-50 text-green-700 border-green-300 font-semibold';
+                    }
+
+                    if (isCurrent) {
+                      btnStyle += ' ring-2 ring-blue-600 ring-offset-1 border-blue-600 font-extrabold';
+                    }
+
+                    return (
+                      <button
+                        key={q.id}
+                        onClick={() => {
+                          setCurrentIndex(idx);
+                          setIsMobilePaletteOpen(false);
+                        }}
+                        className={`h-9 rounded-lg border text-xs flex items-center justify-center transition-all relative ${btnStyle}`}
+                      >
+                        {idx + 1}
+                        {isReview && (
+                          <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-500" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Legend */}
+              <div className="grid grid-cols-2 gap-2 pt-4 mt-4 border-t border-gray-100 text-[11px] text-gray-500">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-green-100 border border-green-300" />
+                  <span>Answered</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-white border border-gray-300" />
+                  <span>Unanswered</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-amber-100 border border-amber-300" />
+                  <span>Review</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm border-2 border-blue-600" />
+                  <span>Current</span>
+                </div>
+              </div>
+            </div>
+          </Card>
+        </aside>
+
+        {/* Center: Active Question Canvas */}
+        <main className="flex-1 flex flex-col justify-between space-y-6">
+          <Card className="flex-1 flex flex-col p-6 sm:p-8 space-y-6">
+            {/* Section Banner */}
+            {currentSection && (
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-xs">
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline" className="text-[10px] uppercase font-bold text-blue-700 bg-blue-50 border-blue-200">
+                    Section {currentSection.order}
+                  </Badge>
+                  <span className="text-xs sm:text-sm font-bold text-gray-900">{currentSection.title}</span>
+                </div>
+                {currentSection.instructions && (
+                  <span className="text-xs text-gray-500 italic truncate max-w-md">
+                    {currentSection.instructions}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Question Header & Meta */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-gray-100">
+              <div className="flex items-center gap-2">
+                <span className="text-base font-extrabold text-gray-900">
+                  Question {currentIndex + 1} of {totalQuestions}
+                </span>
+                <Badge variant="outline" className="uppercase text-[10px]">
+                  {currentQuestion.domain}
+                </Badge>
+                <Badge variant="default" className="text-[10px]">
+                  {currentQuestion.type}
+                </Badge>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded border border-blue-100">
+                  {currentQuestion.marks} {currentQuestion.marks === 1 ? 'Mark' : 'Marks'}
+                </span>
+                <button
+                  onClick={() => toggleReview(currentQuestion.id)}
+                  className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded border transition-colors ${
+                    reviews[currentQuestion.id]
+                      ? 'bg-amber-100 text-amber-800 border-amber-300 font-bold'
+                      : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                  }`}
+                >
+                  <Bookmark className="w-3.5 h-3.5" />
+                  {reviews[currentQuestion.id] ? 'Marked for Review' : 'Mark for Review'}
+                </button>
+              </div>
+            </div>
+
+            {/* Question Statement & Code Display */}
+            <QuestionContent
+              statement={currentQuestion.statement}
+              codeSnippet={currentQuestion.type !== 'practical' ? currentQuestion.codeSnippet : undefined}
+              codeLanguage={currentQuestion.codeLanguage}
+            />
+
+            {/* Question Interaction Area by Type */}
+            <div className="pt-2">
+              {/* Type 1: Single-Choice MCQ */}
+              {currentQuestion.type === 'single-choice' && currentQuestion.options && (
+                <div className="space-y-3">
+                  {currentQuestion.options.map((opt) => {
+                    const isSelected = answers[currentQuestion.id] === opt.id;
+                    return (
+                      <label
+                        key={opt.id}
+                        onClick={() => saveAnswer(currentQuestion.id, opt.id)}
+                        className={`flex items-start gap-3.5 p-4 rounded-xl border cursor-pointer select-none transition-all ${
+                          isSelected
+                            ? 'border-blue-600 bg-blue-50/50 shadow-sm'
+                            : 'border-gray-200 bg-white hover:border-gray-300'
+                        }`}
+                      >
+                        <div
+                          className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                            isSelected ? 'border-blue-600 bg-blue-600' : 'border-gray-300 bg-white'
+                          }`}
+                        >
+                          {isSelected && <span className="w-2 h-2 rounded-full bg-white" />}
+                        </div>
+                        <div className="text-sm font-medium text-gray-800 flex-1 leading-relaxed">
+                          <span className="font-bold mr-2 text-gray-500">{opt.id}.</span>
+                          <InlineContent text={opt.text} />
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Type 2: Multi-Select MCQ */}
+              {currentQuestion.type === 'multi-select' && currentQuestion.options && (
+                <div className="space-y-3">
+                  <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 p-2.5 rounded-lg mb-3">
+                    Select all that apply. All-or-nothing scoring applies: select all correct choices and no incorrect ones.
+                  </p>
+                  {currentQuestion.options.map((opt) => {
+                    const selectedList: string[] = Array.isArray(answers[currentQuestion.id])
+                      ? answers[currentQuestion.id]
+                      : [];
+                    const isSelected = selectedList.includes(opt.id);
+
+                    return (
+                      <label
+                        key={opt.id}
+                        onClick={() => toggleMultiSelectOption(currentQuestion.id, opt.id)}
+                        className={`flex items-start gap-3.5 p-4 rounded-xl border cursor-pointer select-none transition-all ${
+                          isSelected
+                            ? 'border-blue-600 bg-blue-50/50 shadow-sm'
+                            : 'border-gray-200 bg-white hover:border-gray-300'
+                        }`}
+                      >
+                        <div
+                          className={`w-5 h-5 rounded border flex items-center justify-center shrink-0 mt-0.5 ${
+                            isSelected
+                              ? 'border-blue-600 bg-blue-600 text-white'
+                              : 'border-gray-300 bg-white'
+                          }`}
+                        >
+                          {isSelected && <span className="text-xs font-bold">✓</span>}
+                        </div>
+                        <div className="text-sm font-medium text-gray-800 flex-1 leading-relaxed">
+                          <span className="font-bold mr-2 text-gray-500">{opt.id}.</span>
+                          <InlineContent text={opt.text} />
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Type 3 & 4: Predict Output & Find Error (MCQ or Text) */}
+              {(currentQuestion.type === 'predict-output' || currentQuestion.type === 'find-error') && (
+                <div>
+                  {currentQuestion.options ? (
+                    <div className="space-y-3">
+                      {currentQuestion.options.map((opt) => {
+                        const isSelected = answers[currentQuestion.id] === opt.id;
+                        return (
+                          <label
+                            key={opt.id}
+                            onClick={() => saveAnswer(currentQuestion.id, opt.id)}
+                            className={`flex items-start gap-3.5 p-4 rounded-xl border cursor-pointer select-none transition-all ${
+                              isSelected
+                                ? 'border-blue-600 bg-blue-50/50 shadow-sm'
+                                : 'border-gray-200 bg-white hover:border-gray-300'
+                            }`}
+                          >
+                            <div
+                              className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                                isSelected ? 'border-blue-600 bg-blue-600' : 'border-gray-300 bg-white'
+                              }`}
+                            >
+                              {isSelected && <span className="w-2 h-2 rounded-full bg-white" />}
+                            </div>
+                            <div className="text-sm font-medium text-gray-800 flex-1 leading-relaxed">
+                              <span className="font-bold mr-2 text-gray-500">{opt.id}.</span>
+                              <InlineContent text={opt.text} />
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <label className="block text-xs font-bold text-gray-600 uppercase">
+                        Your Answer / Prediction:
+                      </label>
+                      <input
+                        type="text"
+                        className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl font-mono text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        placeholder="Type your answer here..."
+                        value={answers[currentQuestion.id] || ''}
+                        onChange={(e) => saveAnswer(currentQuestion.id, e.target.value)}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Type 5: Code Completion */}
+              {currentQuestion.type === 'code-completion' && (
+                <div className="space-y-3">
+                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">
+                    Complete Code:
+                  </label>
+                  <input
+                    type="text"
+                    className="w-full px-4 py-3 bg-slate-900 text-slate-100 border border-slate-800 rounded-xl font-mono text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    placeholder={currentQuestion.starterCode || 'e.g. var(--brand-color)'}
+                    value={answers[currentQuestion.id] || ''}
+                    onChange={(e) => saveAnswer(currentQuestion.id, e.target.value)}
+                  />
+                  {currentQuestion.starterCode && (
+                    <p className="text-xs text-gray-500">
+                      Target pattern: <code className="bg-gray-100 text-blue-700 px-1.5 py-0.5 rounded font-mono text-[11px]">{currentQuestion.starterCode}</code>
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Type 6: Matching Questions */}
+              {currentQuestion.type === 'matching' && currentQuestion.matchingPairs && (
+                <div className="space-y-4">
+                  <p className="text-xs text-gray-500 mb-2">
+                    Match each item on the left with the correct definition on the right.
+                  </p>
+                  <div className="space-y-3">
+                    {currentQuestion.matchingPairs.map((pair) => {
+                      const currentSelection = (answers[currentQuestion.id] || {})[pair.left] || '';
+
+                      return (
+                        <div
+                          key={pair.id}
+                          className="p-3.5 bg-white border border-gray-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <span className="font-mono text-sm font-bold text-blue-700 bg-blue-50 px-2 py-1 rounded sm:w-1/3">
+                            <InlineContent text={pair.left} />
+                          </span>
+                          <div className="sm:w-2/3">
+                            <select
+                              value={currentSelection}
+                              onChange={(e) => {
+                                const prev = answers[currentQuestion.id] || {};
+                                saveAnswer(currentQuestion.id, {
+                                  ...prev,
+                                  [pair.left]: e.target.value,
+                                });
+                              }}
+                              className="w-full px-3 py-2 text-sm bg-gray-50 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            >
+                              <option value="">-- Choose matching definition --</option>
+                              {currentQuestion.matchingPairs!.map((p) => (
+                                <option key={p.id} value={p.right}>
+                                  {p.right}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Type 7: Ordering Sequence Challenge */}
+              {currentQuestion.type === 'ordering' && currentQuestion.orderingItems && (
+                <div className="space-y-4">
+                  <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-900 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <span>Arrange the items in the required sequence from top (first) to bottom (last).</span>
+                    <span className="font-semibold text-blue-700">All-or-Nothing Scoring</span>
+                  </div>
+                  <div className="space-y-2">
+                    {(() => {
+                      const currentSeq: string[] = Array.isArray(answers[currentQuestion.id])
+                        ? answers[currentQuestion.id]
+                        : currentQuestion.orderingItems.map((i) => i.id);
+
+                      const itemMap = new Map(currentQuestion.orderingItems.map((i) => [i.id, i.text]));
+
+                      return currentSeq.map((itemId, idx) => {
+                        const text = itemMap.get(itemId) || itemId;
+                        return (
+                          <div
+                            key={itemId}
+                            className="flex items-center gap-3 p-3.5 bg-white border border-gray-200 rounded-xl shadow-xs hover:border-gray-300 transition-all"
+                          >
+                            <span className="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center shrink-0">
+                              {idx + 1}
+                            </span>
+                            <div className="flex-1 text-xs sm:text-sm text-gray-800 break-words">
+                              <InlineContent text={text} />
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => moveOrderingItem(currentQuestion.id, idx, 'up')}
+                                className="min-w-[36px] min-h-[36px] p-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex items-center justify-center focus-visible:ring-2 focus-visible:ring-blue-500"
+                                title="Move Up"
+                                aria-label="Move Up"
+                              >
+                                <ArrowUp className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === currentSeq.length - 1}
+                                onClick={() => moveOrderingItem(currentQuestion.id, idx, 'down')}
+                                className="min-w-[36px] min-h-[36px] p-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex items-center justify-center focus-visible:ring-2 focus-visible:ring-blue-500"
+                                title="Move Down"
+                                aria-label="Move Down"
+                              >
+                                <ArrowDown className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                </div>
+              )}
+
+              {/* Type 8: Practical Coding Challenge with Sandboxed Preview */}
+              {currentQuestion.type === 'practical' && (
+                <div className="space-y-4">
+                  {/* Editor Tabs & Preview Refresh */}
+                  <div className="flex items-center justify-between border-b border-gray-200 pb-2">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPracticalTab('html')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                          practicalTab === 'html'
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                        }`}
+                      >
+                        HTML
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPracticalTab('css')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                          practicalTab === 'css'
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                        }`}
+                      >
+                        CSS
+                      </button>
+                    </div>
+
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="gap-1.5 text-xs h-8"
+                      onClick={() => updatePreview(practicalCode.html, practicalCode.css)}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" /> Refresh Preview
+                    </Button>
+                  </div>
+
+                  {/* Split Editor and Preview Grid */}
+                  <div className="grid md:grid-cols-2 gap-4">
+                    {/* Code Editor Panel */}
+                    <div className="flex flex-col border border-gray-300 rounded-xl overflow-hidden bg-gray-900">
+                      <div className="px-3 py-1.5 bg-gray-800 text-[11px] font-mono text-gray-300 flex items-center justify-between">
+                        <span>{practicalTab.toUpperCase()} Editor</span>
+                        <span className="text-gray-500 text-[10px]">Autosaved</span>
+                      </div>
+                      <textarea
+                        className="w-full h-64 p-3 bg-gray-900 text-gray-100 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-blue-400 resize-y"
+                        value={practicalTab === 'html' ? practicalCode.html : practicalCode.css}
+                        onChange={(e) => handlePracticalChange(practicalTab, e.target.value)}
+                        placeholder={`Write your ${practicalTab.toUpperCase()} code here...`}
+                      />
+                    </div>
+
+                    {/* Sandboxed Live Preview Panel */}
+                    <div className="flex flex-col border border-gray-300 rounded-xl overflow-hidden bg-white">
+                      <div className="px-3 py-1.5 bg-gray-100 text-[11px] font-mono text-gray-600 flex items-center justify-between border-b border-gray-200">
+                        <span>Browser Preview (Isolated Sandbox)</span>
+                        <Play className="w-3 h-3 text-green-600" />
+                      </div>
+                      <iframe
+                        title="Code Preview"
+                        sandbox="allow-scripts"
+                        srcDoc={previewSrc}
+                        className="w-full h-64 border-none bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* Navigation Controls */}
+          <div className="flex items-center justify-between pt-2">
+            <Button
+              variant="outline"
+              disabled={currentIndex === 0}
+              onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
+              className="gap-1.5 text-sm"
+            >
+              <ChevronLeft className="w-4 h-4" /> Previous
+            </Button>
+
+            {currentIndex < totalQuestions - 1 ? (
+              <Button
+                onClick={() => setCurrentIndex((prev) => Math.min(totalQuestions - 1, prev + 1))}
+                className="gap-1.5 text-sm"
+              >
+                Next <ChevronRight className="w-4 h-4" />
+              </Button>
+            ) : (
+              <Button
+                variant="destructive"
+                onClick={() => setShowConfirmModal(true)}
+                className="gap-1.5 text-sm font-semibold"
+              >
+                Review &amp; Submit <Send className="w-3.5 h-3.5" />
+              </Button>
+            )}
+          </div>
+        </main>
+      </div>
+
+      {/* Confirmation Dialog Modal */}
+      {showConfirmModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <Card className="max-w-md w-full shadow-2xl animate-in fade-in-50 zoom-in-95">
+            <div className="p-6 space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-gray-900">Submit Examination?</h3>
+                  <p className="text-xs text-gray-500">Please review your submission summary.</p>
+                </div>
+              </div>
+
+              {/* Summary Stats */}
+              <div className="grid grid-cols-3 gap-2 py-3 px-3.5 bg-gray-50 rounded-lg text-center text-xs">
+                <div>
+                  <span className="text-gray-500 block">Answered</span>
+                  <span className="text-base font-bold text-green-700">{answeredCount}</span>
+                </div>
+                <div>
+                  <span className="text-gray-500 block">Unanswered</span>
+                  <span className="text-base font-bold text-gray-800">{unansweredCount}</span>
+                </div>
+                <div>
+                  <span className="text-gray-500 block">Marked Review</span>
+                  <span className="text-base font-bold text-amber-700">{reviewCount}</span>
+                </div>
+              </div>
+
+              {unansweredCount > 0 && (
+                <p className="text-xs text-amber-700 bg-amber-50 p-2.5 rounded border border-amber-200">
+                  You still have {unansweredCount} unanswered {unansweredCount === 1 ? 'question' : 'questions'}. Are you sure you want to finalize your submission?
+                </p>
+              )}
+
+              {errorMsg && (
+                <p className="text-xs text-red-600 bg-red-50 p-2.5 rounded border border-red-200">
+                  {errorMsg}
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-3 pt-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isSubmitting}
+                  onClick={() => setShowConfirmModal(false)}
+                >
+                  Return to Questions
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  isLoading={isSubmitting}
+                  onClick={submitFinalExam}
+                >
+                  Yes, Submit Now
+                </Button>
+              </div>
+            </div>
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}
