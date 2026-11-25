@@ -94,8 +94,8 @@ The examination engine standardizes on **8 supported question types**: 7 existin
 ## 5. Question Bank Status & Authoring Roadmap
 
 To ensure transparent curriculum coverage:
-- **Currently Authored & Approved (20 Questions):** 20 verified questions reside in `src/data/sample-questions.ts`, covered by unit tests.
-- **Planned for Milestone R6 Authoring (34 Questions):** 34 planned questions are specified in `CURRICULUM-COVERAGE-MATRIX.md §3` with complete Question IDs, types, sections, marks, target concepts, expected answers, and source notes references.
+- **Currently Authored & Approved (20 Questions):** 20 verified questions reside in `src/data/sample-questions.ts`, covered by automated unit tests.
+- **Planned for Milestone R6 Authoring (34 Questions):** 34 planned questions are specified in `CURRICULUM-COVERAGE.md §3` with complete Question IDs, types, sections, marks, target concepts, expected answers, and source notes references.
 - **Curriculum Integrity:** Full 112-concept coverage will be achieved upon authoring and approving the 34 planned questions during Milestone R6.
 
 ---

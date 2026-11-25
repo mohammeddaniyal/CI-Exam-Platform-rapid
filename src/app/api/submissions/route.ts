@@ -8,7 +8,8 @@ export async function GET(request: Request) {
     const submissions = examId
       ? ExamRepository.listSubmissionsForExam(examId)
       : ExamRepository.listAllSubmissions();
-    return NextResponse.json({ submissions });
+    const sanitized = submissions.map(({ accessCodeHash, accessCodeSalt, ...sub }) => sub);
+    return NextResponse.json({ submissions: sanitized });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
@@ -17,23 +18,49 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { examId, studentName, studentEmail, studentId } = body;
+    const { examId, studentName, studentEmail, clientAttemptKey } = body;
 
-    if (!examId || !studentName || studentName.trim().length === 0) {
+    if (!examId || typeof examId !== 'string') {
       return NextResponse.json(
-        { error: 'Exam ID and Student Name are required to begin.' },
+        { error: 'Valid Examination ID is required.' },
         { status: 400 }
       );
     }
 
-    const submission = ExamRepository.startSubmission(examId, {
+    if (!studentName || typeof studentName !== 'string' || studentName.trim().length === 0) {
+      return NextResponse.json(
+        { error: 'Student full name is required to begin the examination.' },
+        { status: 400 }
+      );
+    }
+
+    // Sanitize email if provided
+    const email = typeof studentEmail === 'string' && studentEmail.trim().length > 0
+      ? studentEmail.trim().toLowerCase()
+      : undefined;
+
+    const result = ExamRepository.startSubmission(examId, {
       studentName: studentName.trim(),
-      studentEmail: studentEmail?.trim(),
-      studentId: studentId?.trim(),
+      studentEmail: email,
+      clientAttemptKey: typeof clientAttemptKey === 'string' ? clientAttemptKey.trim() : undefined,
     });
 
-    return NextResponse.json({ submission }, { status: 201 });
+    // Never expose accessCodeHash or salt in API responses
+    const { accessCodeHash, accessCodeSalt, ...safeSubmission } = result;
+
+    return NextResponse.json(
+      {
+        submission: safeSubmission,
+        studentReference: result.studentReference,
+        accessCode: result.accessCode,
+        isExistingAttempt: result.isExistingAttempt ?? false,
+      },
+      { status: 201 }
+    );
   } catch (error: any) {
-    return NextResponse.json({ error: error.message || 'Failed to start submission' }, { status: 400 });
+    return NextResponse.json(
+      { error: error.message || 'Failed to start submission' },
+      { status: 400 }
+    );
   }
 }

@@ -16,6 +16,8 @@
 
 # local data & runtime persistence
 /.data/
+.test-credentials.json
+TEST-DATA-GUIDE.md
 
 # IDE & OS files
 .DS_Store

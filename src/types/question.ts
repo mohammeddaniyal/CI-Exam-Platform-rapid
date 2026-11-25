@@ -161,6 +161,7 @@ export interface SubmissionEvaluationReport {
   studentName: string;
   studentEmail?: string;
   studentId?: string;
+  studentReference?: string;
   totalMarks: number;
   marksObtained: number;
   autoMarksObtained: number;

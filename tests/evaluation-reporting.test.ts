@@ -157,7 +157,7 @@ describe('Priority 3 — Evaluation & Reporting Suite', () => {
 
     // Finalize evaluation
     const finalized = ExamRepository.finalizeGrading(sub.id);
-    expect(finalized.evaluationStatus).toBe('finalized');
+    expect(finalized.evaluationStatus).toBe('ready_to_publish');
   });
 
   it('M3.3 — should generate valid Student Report PDF with magic bytes %PDF-', () => {

@@ -98,7 +98,8 @@ export interface StudentExamSession {
 export interface StudentDetails {
   studentName: string;
   studentEmail?: string;
-  studentId?: string;
+  clientAttemptKey?: string;
+  studentId?: string; // Optional alias maintained for report backward-compatibility
 }
 
 export interface PracticalGradeRecord {
@@ -113,16 +114,28 @@ export interface PracticalGradeRecord {
 export interface ExamSubmission {
   id: string;
   examId: string;
+  studentReference: string;        // Authoritative Student Reference Number (e.g. CI-2026-7KM9P)
   studentName: string;
   studentEmail?: string;
-  studentId?: string;
+  studentId?: string;              // Mirrored to studentReference for report backward-compatibility
+  clientAttemptKey?: string;       // Client-generated idempotency key to prevent duplicate attempts
+  accessCodeHash?: string;         // Server-only scrypt hash of Private Access Code
+  accessCodeSalt?: string;         // Server-only unique cryptographic salt
   startedAt: string;
   submittedAt?: string;
   deadlineAt: string;              // Server-authoritative submission deadline
   answers: Record<string, StudentAnswer>;
   practicalGrades?: Record<string, PracticalGradeRecord>; // questionId -> grade record
   status: 'in_progress' | 'submitted' | 'evaluated';
-  evaluationStatus?: 'in_progress' | 'auto_graded' | 'needs_manual_review' | 'finalized';
+  evaluationStatus?:
+    | 'in_progress'
+    | 'pending_review'
+    | 'under_review'
+    | 'ready_to_publish'
+    | 'published'
+    | 'auto_graded'
+    | 'needs_manual_review'
+    | 'finalized';
   isPendingReview?: boolean;
   timeUsedSeconds?: number;
   totalMarks: number;
@@ -131,4 +144,18 @@ export interface ExamSubmission {
   manualMarksObtained?: number;
   percentage?: number;
   passed?: boolean;
+  finalizedAt?: string;
+  publishedAt?: string;
+  resultVersion?: number;
+}
+
+/**
+ * Result returned exclusively upon initial registration.
+ * Plaintext accessCode is returned ONLY ONCE for immediate candidate display.
+ */
+export interface RegistrationResult {
+  submission: ExamSubmission;
+  studentReference: string;
+  accessCode: string;
+  isExistingAttempt?: boolean;
 }

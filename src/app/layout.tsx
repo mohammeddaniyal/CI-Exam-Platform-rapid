@@ -13,7 +13,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#111827]">
+      <body
+        className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#111827]"
+        suppressHydrationWarning
+      >
         {children}
       </body>
     </html>

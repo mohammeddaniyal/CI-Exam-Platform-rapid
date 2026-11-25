@@ -116,13 +116,13 @@ export function generateStudentReportPDF(report: SubmissionEvaluationReport, exa
   doc.setTextColor(100, 116, 139);
   doc.text('Student Name:', MARGIN + 4, y + 6);
   doc.text('Student Email:', MARGIN + 4, y + 12);
-  doc.text('Student ID:', MARGIN + 4, y + 18);
+  doc.text('Reference No:', MARGIN + 4, y + 18);
 
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
   doc.text(report.studentName, MARGIN + 28, y + 6);
   doc.text(report.studentEmail || 'N/A', MARGIN + 28, y + 12);
-  doc.text(report.studentId || 'N/A', MARGIN + 28, y + 18);
+  doc.text(report.studentReference || report.studentId || 'N/A', MARGIN + 28, y + 18);
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(100, 116, 139);
@@ -418,14 +418,14 @@ export function generateInstructorReportPDF(
   doc.text('Submission ID:', MARGIN + 4, y + 6);
   doc.text('Candidate Name:', MARGIN + 4, y + 12);
   doc.text('Candidate Email:', MARGIN + 4, y + 18);
-  doc.text('Student ID:', MARGIN + 4, y + 24);
+  doc.text('Student Ref:', MARGIN + 4, y + 24);
 
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
   doc.text(submission.id, MARGIN + 30, y + 6);
   doc.text(submission.studentName, MARGIN + 30, y + 12);
   doc.text(submission.studentEmail || 'None provided', MARGIN + 30, y + 18);
-  doc.text(submission.studentId || 'None provided', MARGIN + 30, y + 24);
+  doc.text(submission.studentReference || submission.studentId || 'None provided', MARGIN + 30, y + 24);
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(100, 116, 139);

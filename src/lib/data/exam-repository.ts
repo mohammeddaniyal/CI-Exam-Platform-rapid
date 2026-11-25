@@ -12,6 +12,12 @@ import {
 } from '@/types/exam';
 import { SAMPLE_QUESTIONS } from '@/data/sample-questions';
 import { evaluateSubmission } from '@/lib/evaluation/evaluator';
+import {
+  generateStudentReference,
+  generatePrivateAccessCode,
+  hashAccessCode,
+  normalizeStudentReference,
+} from '@/lib/security/credentials';
 
 /**
  * Clean In-Memory / File-backed Repository Abstraction for Examinations and Submissions.
@@ -63,6 +69,7 @@ function ensureDataDir(): boolean {
 }
 
 function persistSubmissions() {
+  if (process.env.VITEST) return;
   try {
     if (ensureDataDir()) {
       const data = JSON.stringify(Array.from(submissionsStore.entries()));
@@ -74,6 +81,7 @@ function persistSubmissions() {
 }
 
 function persistExams() {
+  if (process.env.VITEST) return;
   try {
     if (ensureDataDir()) {
       const data = JSON.stringify(Array.from(examsStore.entries()));
@@ -90,6 +98,9 @@ function loadPersistedData() {
       const data = fs.readFileSync(SUBMISSIONS_FILE, 'utf-8');
       const entries: [string, ExamSubmission][] = JSON.parse(data);
       for (const [k, v] of entries) {
+        if (!v.studentReference) {
+          v.studentReference = v.studentId || generateStudentReference();
+        }
         submissionsStore.set(k, v);
       }
     }
@@ -283,7 +294,7 @@ function seedData() {
 
     const defaultExam: Exam = {
       id: sampleExamId,
-      title: 'HTML & CSS Frontend Examination',
+      title: 'Code Impact — Frontend Development Assessment (Test)',
       description: 'Comprehensive assessment across 7 dynamically managed sections: HTML fundamentals, semantics, forms, CSS box model, cascade, flexbox, grid, and practical coding challenges.',
       instructions: 'Answer all questions carefully. You may navigate between questions and sections in any order. For practical challenges, use the dual code editors and live preview. Ensure you finalize before the timer expires.',
       durationMinutes: 110,
@@ -505,12 +516,59 @@ export const ExamRepository = {
   },
 
   // Student Submissions & State
-  startSubmission(examId: string, details: StudentDetails): ExamSubmission {
+  startSubmission(examId: string, details: StudentDetails): ExamSubmission & { accessCode: string; isExistingAttempt?: boolean } {
     seedData();
     const exam = examsStore.get(examId);
     if (!exam || exam.status !== 'published') {
       throw new Error('Examination is not available for submission.');
     }
+
+    if (!details.studentName || details.studentName.trim().length === 0) {
+      throw new Error('Student name is required to begin the examination.');
+    }
+
+    // Idempotent retry check: if clientAttemptKey provided, return active attempt to prevent duplicate attempts
+    if (details.clientAttemptKey) {
+      for (const existing of submissionsStore.values()) {
+        if (
+          existing.examId === examId &&
+          existing.clientAttemptKey === details.clientAttemptKey &&
+          existing.status === 'in_progress'
+        ) {
+          return {
+            ...existing,
+            accessCode: '',
+            isExistingAttempt: true,
+          };
+        }
+      }
+    }
+
+    // Cryptographically secure Student Reference Number generation with collision retry
+    let studentReference = '';
+    const MAX_COLLISION_RETRIES = 15;
+    for (let i = 0; i < MAX_COLLISION_RETRIES; i++) {
+      const candidate = generateStudentReference();
+      let collision = false;
+      for (const s of submissionsStore.values()) {
+        if (s.studentReference === candidate) {
+          collision = true;
+          break;
+        }
+      }
+      if (!collision) {
+        studentReference = candidate;
+        break;
+      }
+    }
+
+    if (!studentReference) {
+      throw new Error('Failed to generate unique Student Reference Number. Please retry.');
+    }
+
+    // Cryptographically secure Private Access Code and memory-hard scrypt hash
+    const accessCode = generatePrivateAccessCode();
+    const { hash: accessCodeHash, salt: accessCodeSalt } = hashAccessCode(accessCode);
 
     const submissionId = `sub-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
     const now = new Date();
@@ -519,9 +577,13 @@ export const ExamRepository = {
     const submission: ExamSubmission = {
       id: submissionId,
       examId,
+      studentReference,
       studentName: details.studentName.trim(),
       studentEmail: details.studentEmail?.trim(),
-      studentId: details.studentId?.trim(),
+      studentId: studentReference, // mirrored for report backward compatibility
+      clientAttemptKey: details.clientAttemptKey,
+      accessCodeHash,
+      accessCodeSalt,
       startedAt: now.toISOString(),
       deadlineAt: deadline.toISOString(),
       answers: {},
@@ -531,7 +593,24 @@ export const ExamRepository = {
 
     submissionsStore.set(submissionId, submission);
     persistSubmissions();
-    return submission;
+
+    // Plaintext accessCode is returned strictly in the ephemeral response for one-time candidate display.
+    // It is NEVER stored in submissionsStore or persisted files.
+    return {
+      ...submission,
+      accessCode,
+    };
+  },
+
+  getSubmissionByReference(studentReference: string): ExamSubmission | undefined {
+    seedData();
+    const normalized = normalizeStudentReference(studentReference);
+    for (const sub of submissionsStore.values()) {
+      if (normalizeStudentReference(sub.studentReference || sub.studentId || '') === normalized) {
+        return sub;
+      }
+    }
+    return undefined;
   },
 
   getSubmission(submissionId: string): ExamSubmission | undefined {
@@ -615,6 +694,7 @@ export const ExamRepository = {
       studentName: sub.studentName,
       studentEmail: sub.studentEmail,
       studentId: sub.studentId,
+      studentReference: sub.studentReference,
       passingPercentage: exam.passingPercentage,
       practicalGrades: sub.practicalGrades,
       sections: exam.sections
@@ -704,6 +784,7 @@ export const ExamRepository = {
       studentName: sub.studentName,
       studentEmail: sub.studentEmail,
       studentId: sub.studentId,
+      studentReference: sub.studentReference,
       passingPercentage: exam.passingPercentage,
       practicalGrades: sub.practicalGrades,
       sections: exam.sections
@@ -723,6 +804,7 @@ export const ExamRepository = {
   },
 
   finalizeGrading(submissionId: string): ExamSubmission {
+    seedData();
     let sub = submissionsStore.get(submissionId);
     if (!sub) {
       loadPersistedData();
@@ -731,11 +813,116 @@ export const ExamRepository = {
     if (!sub) {
       throw new Error(`Submission ${submissionId} not found.`);
     }
-    sub.evaluationStatus = 'finalized';
+
+    const exam = examsStore.get(sub.examId);
+    if (!exam) {
+      throw new Error(`Examination ${sub.examId} not found.`);
+    }
+
+    // Verify all practical questions in the exam have been reviewed
+    const allQIds = getAllQuestionIds(exam);
+    const practicalQuestions = allQIds
+      .map(id => questionsStore.get(id))
+      .filter((q): q is Question => q?.type === 'practical');
+
+    const gradedQuestionIds = Object.keys(sub.practicalGrades || {});
+    const unreviewed = practicalQuestions.filter(q => !gradedQuestionIds.includes(q.id));
+
+    if (unreviewed.length > 0) {
+      throw new Error(`Cannot finalize evaluation. ${unreviewed.length} practical challenge(s) remain unreviewed.`);
+    }
+
+    sub.evaluationStatus = 'ready_to_publish';
     sub.isPendingReview = false;
+    sub.finalizedAt = new Date().toISOString();
     submissionsStore.set(submissionId, sub);
     persistSubmissions();
     return sub;
+  },
+
+  publishResult(submissionId: string): ExamSubmission {
+    seedData();
+    let sub = submissionsStore.get(submissionId);
+    if (!sub) {
+      loadPersistedData();
+      sub = submissionsStore.get(submissionId);
+    }
+    if (!sub) {
+      throw new Error(`Submission ${submissionId} not found.`);
+    }
+
+    if (sub.isPendingReview) {
+      throw new Error('Cannot publish result while practical questions are pending review.');
+    }
+
+    const exam = examsStore.get(sub.examId);
+    if (!exam) {
+      throw new Error(`Examination ${sub.examId} not found.`);
+    }
+
+    const allQIds = getAllQuestionIds(exam);
+    const practicalQuestions = allQIds
+      .map(id => questionsStore.get(id))
+      .filter((q): q is Question => q?.type === 'practical');
+
+    if (
+      practicalQuestions.length > 0 &&
+      sub.evaluationStatus !== 'ready_to_publish' &&
+      sub.evaluationStatus !== 'published' &&
+      sub.evaluationStatus !== 'finalized'
+    ) {
+      throw new Error('Practical evaluation must be finalized before publishing.');
+    }
+
+    sub.evaluationStatus = 'published';
+    sub.publishedAt = new Date().toISOString();
+    sub.resultVersion = sub.resultVersion || 1;
+    submissionsStore.set(submissionId, sub);
+    persistSubmissions();
+    return sub;
+  },
+
+  reopenResult(submissionId: string, reason?: string): ExamSubmission {
+    seedData();
+    let sub = submissionsStore.get(submissionId);
+    if (!sub) {
+      loadPersistedData();
+      sub = submissionsStore.get(submissionId);
+    }
+    if (!sub) {
+      throw new Error(`Submission ${submissionId} not found.`);
+    }
+
+    sub.evaluationStatus = 'under_review';
+    sub.resultVersion = (sub.resultVersion || 1) + 1;
+    submissionsStore.set(submissionId, sub);
+    persistSubmissions();
+    return sub;
+  },
+
+  regenerateAccessCode(submissionId: string): { submission: ExamSubmission; newAccessCode: string } {
+    seedData();
+    let sub = submissionsStore.get(submissionId);
+    if (!sub) {
+      loadPersistedData();
+      sub = submissionsStore.get(submissionId);
+    }
+    if (!sub) {
+      throw new Error(`Submission ${submissionId} not found.`);
+    }
+
+    const newAccessCode = generatePrivateAccessCode();
+    const { hash, salt } = hashAccessCode(newAccessCode);
+    sub.accessCodeHash = hash;
+    sub.accessCodeSalt = salt;
+
+    submissionsStore.set(submissionId, sub);
+    persistSubmissions();
+
+    return {
+      submission: sub,
+      newAccessCode,
+    };
   },
 
   getEvaluationReport(submissionId: string): any {
@@ -763,6 +950,7 @@ export const ExamRepository = {
       studentName: sub.studentName,
       studentEmail: sub.studentEmail,
       studentId: sub.studentId,
+      studentReference: sub.studentReference,
       passingPercentage: exam.passingPercentage,
       practicalGrades: sub.practicalGrades,
       sections: exam.sections
@@ -779,5 +967,21 @@ export const ExamRepository = {
   listSubmissionsForExam(examId: string): ExamSubmission[] {
     seedData();
     return Array.from(submissionsStore.values()).filter(s => s.examId === examId);
+  },
+
+  resetSubmissions(): void {
+    submissionsStore.clear();
+    persistSubmissions();
+  },
+
+  resetExamsToDefault(): void {
+    seedData();
+    const defaultExam = examsStore.get('exam-html-css-foundations');
+    examsStore.clear();
+    if (defaultExam) {
+      defaultExam.title = 'Code Impact — Frontend Development Assessment (Test)';
+      examsStore.set('exam-html-css-foundations', defaultExam);
+    }
+    persistExams();
   }
 };

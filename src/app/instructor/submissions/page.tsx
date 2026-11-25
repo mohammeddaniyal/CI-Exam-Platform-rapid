@@ -52,26 +52,32 @@ export default function SubmissionsListPage() {
   const filteredSubmissions = submissions.filter(sub => {
     if (selectedExamId !== 'all' && sub.examId !== selectedExamId) return false;
     if (selectedStatus === 'pending') {
-      const isPending = Boolean(sub.isPendingReview || sub.evaluationStatus === 'needs_manual_review');
+      const isPending = Boolean(sub.isPendingReview || sub.evaluationStatus === 'needs_manual_review' || sub.evaluationStatus === 'pending_review');
       if (!isPending) return false;
-    } else if (selectedStatus === 'finalized') {
-      if (sub.evaluationStatus !== 'finalized') return false;
+    } else if (selectedStatus === 'under_review') {
+      if (sub.evaluationStatus !== 'under_review') return false;
+    } else if (selectedStatus === 'ready_to_publish') {
+      if (sub.evaluationStatus !== 'ready_to_publish') return false;
+    } else if (selectedStatus === 'published') {
+      if (sub.evaluationStatus !== 'published') return false;
     }
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const matchName = sub.studentName?.toLowerCase().includes(q);
       const matchEmail = sub.studentEmail?.toLowerCase().includes(q);
-      const matchId = sub.studentId?.toLowerCase().includes(q);
+      const matchRef = (sub.studentReference || sub.studentId || '').toLowerCase().includes(q);
+      const matchId = sub.id?.toLowerCase().includes(q);
       const matchExam = (examMap.get(sub.examId) || '').toLowerCase().includes(q);
-      return matchName || matchEmail || matchId || matchExam;
+      return matchName || matchEmail || matchRef || matchId || matchExam;
     }
 
     return true;
   });
 
-  const pendingCount = submissions.filter(s => Boolean(s.isPendingReview || s.evaluationStatus === 'needs_manual_review')).length;
-  const finalizedCount = submissions.filter(s => s.evaluationStatus === 'finalized').length;
+  const pendingCount = submissions.filter(s => Boolean(s.isPendingReview || s.evaluationStatus === 'needs_manual_review' || s.evaluationStatus === 'pending_review')).length;
+  const publishedCount = submissions.filter(s => s.evaluationStatus === 'published').length;
+  const readyCount = submissions.filter(s => s.evaluationStatus === 'ready_to_publish').length;
 
   return (
     <div className="space-y-6">
@@ -109,10 +115,10 @@ export default function SubmissionsListPage() {
 
         <div className="p-4 rounded-xl border border-green-200 bg-green-50/50">
           <div className="text-xs font-semibold uppercase tracking-wider text-green-700">
-            Finalized Results
+            Published Results
           </div>
           <div className="text-2xl font-extrabold text-green-800 mt-1">
-            {finalizedCount}
+            {publishedCount}
           </div>
         </div>
       </div>
@@ -151,7 +157,9 @@ export default function SubmissionsListPage() {
           >
             <option value="all">All Statuses</option>
             <option value="pending">Pending Practical Review</option>
-            <option value="finalized">Finalized</option>
+            <option value="under_review">Under Review</option>
+            <option value="ready_to_publish">Ready to Publish</option>
+            <option value="published">Published</option>
           </select>
         </div>
       </div>
@@ -199,9 +207,14 @@ export default function SubmissionsListPage() {
                     <tr key={sub.id} className="hover:bg-gray-50/75 transition-colors">
                       <td className="py-3.5 px-4">
                         <div className="font-semibold text-gray-900">{sub.studentName}</div>
-                        <div className="text-xs text-gray-400">
-                          {sub.studentEmail || sub.studentId || sub.id}
+                        <div className="text-xs font-mono text-blue-700 font-medium">
+                          {sub.studentReference || sub.studentId || sub.id}
                         </div>
+                        {sub.studentEmail && (
+                          <div className="text-[11px] text-gray-400">
+                            {sub.studentEmail}
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-4 text-gray-700">
@@ -231,8 +244,12 @@ export default function SubmissionsListPage() {
                       </td>
 
                       <td className="py-3.5 px-4">
-                        {isFinalized ? (
-                          <Badge variant="success">Finalized</Badge>
+                        {sub.evaluationStatus === 'published' ? (
+                          <Badge variant="success">Published (v{sub.resultVersion || 1})</Badge>
+                        ) : sub.evaluationStatus === 'ready_to_publish' ? (
+                          <Badge variant="default" className="bg-blue-600 text-white">Ready to Publish</Badge>
+                        ) : sub.evaluationStatus === 'under_review' ? (
+                          <Badge variant="warning" className="bg-purple-100 text-purple-800 border-purple-200">Under Review</Badge>
                         ) : isPending ? (
                           <Badge variant="warning">Pending Practical</Badge>
                         ) : (

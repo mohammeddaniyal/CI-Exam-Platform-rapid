@@ -22,7 +22,11 @@ import {
   Eye,
   Check,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Key,
+  Copy,
+  Globe,
+  RotateCcw
 } from 'lucide-react';
 
 export default function InstructorSubmissionDetailPage({
@@ -42,6 +46,11 @@ export default function InstructorSubmissionDetailPage({
   const [isSaving, setIsSaving] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [isFinalizing, setIsFinalizing] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
+  const [isReopening, setIsReopening] = useState(false);
+  const [isRegenerating, setIsRegenerating] = useState(false);
+  const [regeneratedCode, setRegeneratedCode] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [showObjectiveDetails, setShowObjectiveDetails] = useState(false);
 
   useEffect(() => {
@@ -102,8 +111,14 @@ export default function InstructorSubmissionDetailPage({
 
   const practicalQuestions = report?.questionResults.filter(q => q.type === 'practical') || [];
   const objectiveQuestions = report?.questionResults.filter(q => q.type !== 'practical') || [];
-  const isPendingReview = Boolean(submission.isPendingReview || submission.evaluationStatus === 'needs_manual_review');
-  const isFinalized = submission.evaluationStatus === 'finalized';
+  const isPublished = submission.evaluationStatus === 'published';
+  const isReadyToPublish = submission.evaluationStatus === 'ready_to_publish' || (!submission.isPendingReview && submission.evaluationStatus === 'finalized');
+  const isUnderReview = submission.evaluationStatus === 'under_review';
+  const isPendingReview = Boolean(
+    submission.isPendingReview ||
+    submission.evaluationStatus === 'needs_manual_review' ||
+    submission.evaluationStatus === 'pending_review'
+  );
 
   const handleScoreChange = (qId: string, criterionId: string, value: number, maxMarks: number) => {
     const validVal = isNaN(value) ? 0 : Math.max(0, Math.min(maxMarks, value));
@@ -150,7 +165,7 @@ export default function InstructorSubmissionDetailPage({
   };
 
   const handleFinalizeEvaluation = async () => {
-    if (!confirm('Are you sure you want to finalize this examination evaluation? Once finalized, the student result becomes authoritative.')) {
+    if (!confirm('Are you sure you want to finalize this practical evaluation? Once finalized, the result will become ready for publication.')) {
       return;
     }
 
@@ -168,7 +183,7 @@ export default function InstructorSubmissionDetailPage({
       }
 
       setSubmission(data.submission);
-      alert('Examination evaluation finalized successfully.');
+      alert('Examination evaluation finalized. Result is now READY TO PUBLISH.');
     } catch (err: any) {
       alert(err.message || 'Error finalizing evaluation');
     } finally {
@@ -176,17 +191,142 @@ export default function InstructorSubmissionDetailPage({
     }
   };
 
+  const handlePublishResult = async () => {
+    if (!confirm('Are you sure you want to publish this result? Once published, the student will be able to access their final score at /check-result.')) {
+      return;
+    }
+
+    setIsPublishing(true);
+    try {
+      const res = await fetch(`/api/submissions/${id}/grade`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'publish' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to publish result.');
+      }
+      setSubmission(data.submission);
+      alert('Examination result published successfully.');
+    } catch (err: any) {
+      alert(err.message || 'Error publishing result');
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
+  const handleReopenResult = async () => {
+    const reason = prompt('Enter a reason for reopening this published result for correction:');
+    if (reason === null) return;
+
+    setIsReopening(true);
+    try {
+      const res = await fetch(`/api/submissions/${id}/grade`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reopen', reason }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to reopen result.');
+      }
+      setSubmission(data.submission);
+      alert('Result reopened for correction. You may now modify rubric marks and re-finalize.');
+    } catch (err: any) {
+      alert(err.message || 'Error reopening result');
+    } finally {
+      setIsReopening(false);
+    }
+  };
+
+  const handleRegenerateCode = async () => {
+    if (!confirm('Regenerate Private Access Code? This will immediately invalidate the student’s previous access code.')) {
+      return;
+    }
+
+    setIsRegenerating(true);
+    try {
+      const res = await fetch(`/api/submissions/${id}/grade`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'regenerate_access_code' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to regenerate access code.');
+      }
+      setSubmission(data.submission);
+      setRegeneratedCode(data.newAccessCode);
+    } catch (err: any) {
+      alert(err.message || 'Error regenerating access code');
+    } finally {
+      setIsRegenerating(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-16">
+      {/* Top Banner for Regenerated Access Code (One-time Display) */}
+      {regeneratedCode && (
+        <div className="p-4 rounded-xl bg-amber-50 border-2 border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 font-bold text-sm text-amber-900">
+              <Key className="w-4 h-4 text-amber-600" />
+              New Private Access Code Generated
+            </div>
+            <p className="text-xs text-amber-800">
+              Communicate this code directly to <strong>{submission.studentName}</strong>. For security, it cannot be displayed again.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="font-mono font-extrabold text-base bg-white px-3 py-1.5 rounded-lg border border-amber-300 text-amber-950">
+              {regeneratedCode}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs gap-1 border-amber-300 bg-white"
+              onClick={() => {
+                navigator.clipboard.writeText(regeneratedCode);
+                setCopiedCode(true);
+                setTimeout(() => setCopiedCode(false), 2000);
+              }}
+            >
+              {copiedCode ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5 text-gray-600" />}
+              {copiedCode ? 'Copied' : 'Copy'}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-xs text-amber-800 hover:bg-amber-100"
+              onClick={() => setRegeneratedCode(null)}
+            >
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Back button and breadcrumb */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <Link href="/instructor/submissions">
           <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-gray-600">
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Submissions
           </Button>
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5 text-xs text-amber-800 border-amber-200 hover:bg-amber-50"
+            onClick={handleRegenerateCode}
+            disabled={isRegenerating}
+          >
+            <Key className="w-3.5 h-3.5" /> {isRegenerating ? 'Generating...' : 'Regenerate Access Code'}
+          </Button>
+
           <a href={`/api/reports/${id}?type=instructor`} download>
             <Button variant="outline" size="sm" className="gap-1.5 text-xs">
               <FileText className="w-3.5 h-3.5" /> Instructor Audit (PDF)
@@ -197,14 +337,39 @@ export default function InstructorSubmissionDetailPage({
               <Download className="w-3.5 h-3.5" /> Student Report (PDF)
             </Button>
           </a>
-          {!isFinalized && (
+
+          {/* Action State Buttons */}
+          {(isPendingReview || isUnderReview) && (
             <Button
               size="sm"
               onClick={handleFinalizeEvaluation}
               disabled={isFinalizing}
-              className="gap-1.5 text-xs bg-green-600 hover:bg-green-700 text-white"
+              className="gap-1.5 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
             >
-              <Check className="w-3.5 h-3.5" /> {isFinalizing ? 'Finalizing...' : 'Finalize Result'}
+              <Check className="w-3.5 h-3.5" /> {isFinalizing ? 'Finalizing...' : 'Finalize Assessment'}
+            </Button>
+          )}
+
+          {isReadyToPublish && (
+            <Button
+              size="sm"
+              onClick={handlePublishResult}
+              disabled={isPublishing}
+              className="gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+            >
+              <Globe className="w-3.5 h-3.5" /> {isPublishing ? 'Publishing...' : 'Publish Result'}
+            </Button>
+          )}
+
+          {isPublished && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleReopenResult}
+              disabled={isReopening}
+              className="gap-1.5 text-xs text-gray-700 border-gray-300 hover:bg-gray-100"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> {isReopening ? 'Reopening...' : 'Reopen for Correction'}
             </Button>
           )}
         </div>
@@ -216,8 +381,12 @@ export default function InstructorSubmissionDetailPage({
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="text-xl font-bold text-gray-900">{submission.studentName}</h1>
-              {isFinalized ? (
-                <Badge variant="success">Finalized</Badge>
+              {isPublished ? (
+                <Badge variant="success">Published (v{submission.resultVersion || 1})</Badge>
+              ) : isReadyToPublish ? (
+                <Badge variant="default" className="bg-blue-600 text-white">Ready to Publish</Badge>
+              ) : isUnderReview ? (
+                <Badge variant="warning" className="bg-purple-100 text-purple-800 border-purple-200">Under Review</Badge>
               ) : isPendingReview ? (
                 <Badge variant="warning">Pending Practical Review</Badge>
               ) : (
@@ -245,8 +414,10 @@ export default function InstructorSubmissionDetailPage({
             <span className="font-semibold text-gray-800">{submission.studentEmail || 'None provided'}</span>
           </div>
           <div>
-            <span className="text-gray-500 block">Candidate Student ID</span>
-            <span className="font-semibold text-gray-800">{submission.studentId || 'None provided'}</span>
+            <span className="text-gray-500 block">Student Reference</span>
+            <span className="font-mono font-bold text-blue-900 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200 inline-block mt-0.5">
+              {submission.studentReference || submission.studentId || 'None'}
+            </span>
           </div>
           <div>
             <span className="text-gray-500 block">Auto-Scored (Objective)</span>

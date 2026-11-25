@@ -11,7 +11,30 @@ export async function POST(
 
     if (body.action === 'finalize') {
       const submission = ExamRepository.finalizeGrading(id);
-      return NextResponse.json({ success: true, submission });
+      const { accessCodeHash, accessCodeSalt, ...safeSubmission } = submission;
+      return NextResponse.json({ success: true, submission: safeSubmission });
+    }
+
+    if (body.action === 'publish') {
+      const submission = ExamRepository.publishResult(id);
+      const { accessCodeHash, accessCodeSalt, ...safeSubmission } = submission;
+      return NextResponse.json({ success: true, submission: safeSubmission });
+    }
+
+    if (body.action === 'reopen') {
+      const submission = ExamRepository.reopenResult(id, body.reason);
+      const { accessCodeHash, accessCodeSalt, ...safeSubmission } = submission;
+      return NextResponse.json({ success: true, submission: safeSubmission });
+    }
+
+    if (body.action === 'regenerate_access_code') {
+      const { submission, newAccessCode } = ExamRepository.regenerateAccessCode(id);
+      const { accessCodeHash, accessCodeSalt, ...safeSubmission } = submission;
+      return NextResponse.json({
+        success: true,
+        submission: safeSubmission,
+        newAccessCode, // Returned ONCE to instructor for direct communication to student
+      });
     }
 
     const { questionId, criteriaMarks, feedback } = body;
@@ -23,8 +46,13 @@ export async function POST(
     }
 
     const result = ExamRepository.gradePracticalQuestion(id, questionId, criteriaMarks, feedback);
-    return NextResponse.json({ success: true, ...result });
+    const { accessCodeHash, accessCodeSalt, ...safeSubmission } = result.submission;
+    return NextResponse.json({
+      success: true,
+      submission: safeSubmission,
+      report: result.report
+    });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message || 'Failed to grade practical question' }, { status: 400 });
+    return NextResponse.json({ error: error.message || 'Failed to process grading action' }, { status: 400 });
   }
 }

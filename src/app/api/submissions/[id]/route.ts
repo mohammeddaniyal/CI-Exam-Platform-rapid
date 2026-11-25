@@ -23,7 +23,8 @@ export async function GET(
       }
     }
 
-    return NextResponse.json({ submission, exam, report });
+    const { accessCodeHash, accessCodeSalt, ...safeSubmission } = submission;
+    return NextResponse.json({ submission: safeSubmission, exam, report });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
@@ -62,9 +63,13 @@ export async function POST(
 ) {
   try {
     const { id } = await params;
-    const result = ExamRepository.finalizeSubmission(id);
+    const { submission } = ExamRepository.finalizeSubmission(id);
+    const { accessCodeHash, accessCodeSalt, ...safeSubmission } = submission;
 
-    return NextResponse.json(result);
+    return NextResponse.json({
+      success: true,
+      submission: safeSubmission
+    });
   } catch (error: any) {
     return NextResponse.json({ error: error.message || 'Failed to finalize submission' }, { status: 400 });
   }

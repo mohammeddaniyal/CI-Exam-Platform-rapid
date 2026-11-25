@@ -142,15 +142,18 @@ describe('Regression & Integration: Full Student Submission Lifecycle', () => {
     expect(gradedSub.manualMarksObtained).toBe(practicalQ.marks);
     expect(gradedSub.marksObtained).toBe(objectiveQ.marks + practicalQ.marks);
 
-    // 11. Finalize instructor grading
+    // 11. Finalize instructor grading & publish
     const finalizedGrading = ExamRepository.finalizeGrading(submissionId);
-    expect(finalizedGrading.evaluationStatus).toBe('finalized');
+    expect(finalizedGrading.evaluationStatus).toBe('ready_to_publish');
     expect(finalizedGrading.isPendingReview).toBe(false);
+
+    const published = ExamRepository.publishResult(submissionId);
+    expect(published.evaluationStatus).toBe('published');
 
     // 12. Final verification: ensure submission is permanently retrievable
     const finalCheck = ExamRepository.getSubmission(submissionId);
     expect(finalCheck).toBeDefined();
-    expect(finalCheck?.evaluationStatus).toBe('finalized');
+    expect(finalCheck?.evaluationStatus).toBe('published');
     expect(finalCheck?.marksObtained).toBe(objectiveQ.marks + practicalQ.marks);
   });
 });

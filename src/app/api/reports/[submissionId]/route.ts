@@ -26,6 +26,14 @@ export async function GET(
       return NextResponse.json({ error: 'Evaluation report could not be generated' }, { status: 404 });
     }
 
+    // Security Gate: Candidates cannot access official performance PDF until examination is published
+    if (type !== 'instructor' && submission.evaluationStatus !== 'published') {
+      return NextResponse.json(
+        { error: 'Results are currently under evaluation. Please check back once results have been officially published.' },
+        { status: 403 }
+      );
+    }
+
     const sanitizedName = (submission.studentName || 'Candidate').replace(/[^a-zA-Z0-9_-]/g, '_');
 
     let pdfBytes: Uint8Array;

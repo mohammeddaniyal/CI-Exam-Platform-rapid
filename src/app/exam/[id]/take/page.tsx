@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useState, useEffect, useRef, use } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { StudentExamSession, SanitizedQuestion, ExamSubmission } from '@/types/exam';
 import { CodeImpactLogo } from '@/components/brand/logo';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Card } from '@/components/ui/card';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { QuestionContent } from '@/components/content/question-content';
 import { InlineContent } from '@/components/content/inline-content';
 import { formatTimeRemaining } from '@/lib/utils';
@@ -22,7 +23,11 @@ import {
   Play,
   ArrowUp,
   ArrowDown,
-  Layers
+  Layers,
+  Copy,
+  Home,
+  ArrowRight,
+  ShieldCheck
 } from 'lucide-react';
 
 export default function TakeExamPage({
@@ -52,9 +57,12 @@ export default function TakeExamPage({
   const [secondsRemaining, setSecondsRemaining] = useState<number>(1800);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
 
-  // Confirmation modal state
+  // Confirmation and submission states
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submissionReceipt, setSubmissionReceipt] = useState<any>(null);
+  const [copiedRef, setCopiedRef] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isMobilePaletteOpen, setIsMobilePaletteOpen] = useState(false);
 
@@ -79,9 +87,14 @@ export default function TakeExamPage({
           throw new Error('Failed to load active exam session.');
         }
 
+        setSession(examData.session);
         const sub = subData.submission as ExamSubmission;
+        setSubmission(sub);
+
+        // If already submitted, transition to confirmation screen immediately
         if (sub.status === 'submitted' || sub.status === 'evaluated') {
-          router.push(`/exam/${id}/result/${submissionId}`);
+          setIsSubmitted(true);
+          setSubmissionReceipt(sub);
           return;
         }
 
@@ -259,13 +272,129 @@ export default function TakeExamPage({
       if (!res.ok) {
         throw new Error(data.error || 'Failed to submit examination.');
       }
-      router.push(`/exam/${id}/result/${submissionId}`);
+      setIsSubmitted(true);
+      setSubmissionReceipt(data.submission || submission);
+      setShowConfirmModal(false);
     } catch (err: any) {
       setErrorMsg(err.message || 'Error submitting examination.');
       setIsSubmitting(false);
       setShowConfirmModal(false);
     }
   };
+
+  if (isSubmitted && submissionReceipt) {
+    const isPending = Boolean(
+      submissionReceipt.isPendingReview ||
+      submissionReceipt.evaluationStatus === 'needs_manual_review' ||
+      submissionReceipt.evaluationStatus === 'pending_review' ||
+      submissionReceipt.evaluationStatus === 'under_review'
+    );
+    const candidateRef = submissionReceipt.studentReference || submissionReceipt.studentId || '';
+
+    return (
+      <div className="min-h-screen bg-[#FAFAFA] flex flex-col justify-center items-center p-4 sm:p-6">
+        <header className="w-full max-w-xl flex items-center justify-between pb-6">
+          <CodeImpactLogo size="md" />
+          <span className="text-xs font-semibold uppercase tracking-wider text-green-700 bg-green-50 px-2.5 py-1 rounded-full border border-green-200">
+            Submission Confirmed
+          </span>
+        </header>
+
+        <Card className="max-w-xl w-full border-gray-200 shadow-md bg-white overflow-hidden">
+          <CardHeader className="bg-gradient-to-r from-emerald-800 to-teal-900 text-white p-6 sm:p-8 text-center">
+            <div className="w-12 h-12 bg-white/10 rounded-full flex items-center justify-center mx-auto mb-3">
+              <CheckCircle2 className="w-7 h-7 text-emerald-300" />
+            </div>
+            <CardTitle className="text-2xl font-extrabold text-white">
+              Examination Submitted Successfully
+            </CardTitle>
+            <CardDescription className="text-emerald-100 text-xs mt-1">
+              Your examination answers have been securely recorded by the server.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="p-6 sm:p-8 space-y-6">
+            <div className="p-4 rounded-xl border border-gray-200 bg-gray-50/70 space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-gray-500">Examination</span>
+                <span className="font-bold text-gray-900">{session?.title || 'Examination'}</span>
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-gray-500">Candidate Name</span>
+                <span className="font-bold text-gray-900">{submissionReceipt.studentName}</span>
+              </div>
+              <div className="flex items-center justify-between text-xs pt-1 border-t border-gray-200">
+                <span className="text-gray-500">Student Reference Number</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono font-extrabold text-blue-900 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                    {candidateRef}
+                  </span>
+                  {candidateRef && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-1.5 text-[11px]"
+                      onClick={() => {
+                        navigator.clipboard.writeText(candidateRef);
+                        setCopiedRef(true);
+                        setTimeout(() => setCopiedRef(false), 2000);
+                      }}
+                    >
+                      {copiedRef ? <CheckCircle2 className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5 text-gray-500" />}
+                    </Button>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-gray-500">Submission Timestamp</span>
+                <span className="text-gray-700 font-mono text-[11px]">
+                  {submissionReceipt.submittedAt ? new Date(submissionReceipt.submittedAt).toLocaleString() : 'Just now'}
+                </span>
+              </div>
+            </div>
+
+            {isPending ? (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 space-y-2 text-xs text-amber-950">
+                <div className="flex items-center gap-2 font-bold text-amber-900 text-sm">
+                  <Clock className="w-4 h-4 text-amber-600" />
+                  Practical Coding Assessment Pending
+                </div>
+                <p className="leading-relaxed text-amber-900/90">
+                  Your objective questions have been recorded. Your practical coding challenges require personal review and rubric evaluation by your instructor.
+                </p>
+                <p className="leading-relaxed text-amber-900/90">
+                  Once your instructor finalizes and publishes the results, you can access your comprehensive scorecard at the <strong>Result Portal</strong> using your <strong>Student Reference Number</strong> and <strong>Private Access Code</strong>.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-blue-50 border border-blue-200 p-4 space-y-2 text-xs text-blue-950">
+                <div className="flex items-center gap-2 font-bold text-blue-900 text-sm">
+                  <ShieldCheck className="w-4 h-4 text-blue-600" />
+                  Assessment Recorded
+                </div>
+                <p className="leading-relaxed text-blue-900/90">
+                  Your examination has been completed. Once published by your instructor, you can access your result at the Result Portal.
+                </p>
+              </div>
+            )}
+
+            <div className="space-y-2.5 pt-2">
+              <Link href="/check-result" className="block w-full">
+                <Button className="w-full gap-2 text-sm font-semibold">
+                  Go to Result Portal <ArrowRight className="w-4 h-4" />
+                </Button>
+              </Link>
+              <Link href="/" className="block w-full">
+                <Button variant="outline" className="w-full gap-2 text-sm">
+                  <Home className="w-4 h-4" /> Return to Home
+                </Button>
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   if (!session || !currentQuestion) {
     return (

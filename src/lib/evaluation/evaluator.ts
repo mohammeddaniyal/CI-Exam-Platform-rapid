@@ -414,6 +414,7 @@ export function evaluateSubmission(
     studentName: string;
     studentEmail?: string;
     studentId?: string;
+    studentReference?: string;
     passingPercentage?: number;
     practicalGrades?: Record<string, PracticalGradeRecord>;
     sections?: ExamSection[];
@@ -564,6 +565,7 @@ export function evaluateSubmission(
     studentName: meta.studentName,
     studentEmail: meta.studentEmail,
     studentId: meta.studentId,
+    studentReference: meta.studentReference,
     totalMarks,
     marksObtained: Math.round(marksObtained * 100) / 100,
     autoMarksObtained: Math.round(autoMarksObtained * 100) / 100,

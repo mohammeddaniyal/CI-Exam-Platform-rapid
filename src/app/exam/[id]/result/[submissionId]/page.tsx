@@ -7,7 +7,19 @@ import { CodeImpactLogo } from '@/components/brand/logo';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { CheckCircle2, Award, Clock, ArrowRight, Home, Download, AlertTriangle, FileText } from 'lucide-react';
+import {
+  CheckCircle2,
+  Award,
+  Clock,
+  ArrowRight,
+  Home,
+  Download,
+  AlertTriangle,
+  Copy,
+  Check,
+  ShieldCheck,
+  Lock
+} from 'lucide-react';
 
 export default function ExamResultPage({
   params,
@@ -16,9 +28,11 @@ export default function ExamResultPage({
 }) {
   const { id, submissionId } = use(params);
   const [submission, setSubmission] = useState<ExamSubmission | null>(null);
+  const [exam, setExam] = useState<any>(null);
   const [report, setReport] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedRef, setCopiedRef] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -31,6 +45,7 @@ export default function ExamResultPage({
             const data = await res.json();
             if (data.submission && isMounted) {
               setSubmission(data.submission);
+              if (data.exam) setExam(data.exam);
               if (data.report) setReport(data.report);
               setErrorMsg(null);
               setIsLoading(false);
@@ -59,10 +74,16 @@ export default function ExamResultPage({
     };
   }, [submissionId]);
 
+  function copyReference(ref: string) {
+    navigator.clipboard.writeText(ref);
+    setCopiedRef(true);
+    setTimeout(() => setCopiedRef(false), 2000);
+  }
+
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6 text-gray-500 text-sm">
-        Calculating assessment results...
+        Verifying examination status...
       </div>
     );
   }
@@ -93,53 +114,136 @@ export default function ExamResultPage({
     );
   }
 
+  const isPublished = submission.evaluationStatus === 'published';
   const isPassed = submission.passed !== undefined ? submission.passed : (submission.percentage || 0) >= 60;
-  const isPendingPractical = Boolean(submission.isPendingReview || submission.evaluationStatus === 'needs_manual_review');
 
+  // 1. UNDER EVALUATION VIEW: If not yet officially published, display secure pending notice
+  if (!isPublished) {
+    return (
+      <div className="min-h-screen flex flex-col bg-[#FAFAFA]">
+        <header className="border-b border-gray-200 bg-white py-4 px-6">
+          <div className="max-w-4xl mx-auto flex items-center justify-between">
+            <CodeImpactLogo size="md" />
+            <Badge variant="warning">Under Evaluation</Badge>
+          </div>
+        </header>
+
+        <main className="flex-1 max-w-xl mx-auto w-full px-6 py-10 flex flex-col justify-center">
+          <Card className="text-center overflow-hidden shadow-sm">
+            <div className="p-8 pb-6 space-y-5">
+              <div className="w-16 h-16 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mx-auto">
+                <Clock className="w-8 h-8" />
+              </div>
+
+              <div>
+                <h1 className="text-2xl font-extrabold text-gray-900">
+                  Assessment Under Evaluation
+                </h1>
+                <p className="text-sm text-gray-600 mt-1">
+                  Thank you, <strong className="text-gray-900">{submission.studentName}</strong>. Your examination has been securely recorded.
+                </p>
+              </div>
+
+              {/* Student Reference Card */}
+              {submission.studentReference && (
+                <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 text-left space-y-2">
+                  <div className="text-xs uppercase font-bold tracking-wider text-gray-500">
+                    Your Student Reference Number
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-lg font-bold text-gray-900 tracking-wider">
+                      {submission.studentReference}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => copyReference(submission.studentReference!)}
+                      className="gap-1.5 text-xs h-8"
+                    >
+                      {copiedRef ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copiedRef ? 'Copied' : 'Copy'}
+                    </Button>
+                  </div>
+                  <p className="text-[11px] text-gray-500 pt-1 border-t border-gray-200">
+                    Keep this reference along with your Private Access Code to check results once published.
+                  </p>
+                </div>
+              )}
+
+              {/* Evaluation Explanation Notice */}
+              <div className="text-left bg-blue-50 border border-blue-200 rounded-xl p-4 text-xs text-blue-900 space-y-1.5">
+                <div className="font-bold flex items-center gap-1.5 text-blue-950">
+                  <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
+                  Instructor Practical Review in Progress
+                </div>
+                <p className="text-blue-800 leading-relaxed text-[11.5px]">
+                  Practical coding challenges require rigorous manual rubric evaluation by your instructor. Official scores, section breakdowns, and performance reports are published only after all practical components have been evaluated.
+                </p>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="pt-2 space-y-3">
+                <Link href="/check-result" className="block w-full">
+                  <Button className="w-full gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-sm">
+                    Go to Result Access Portal <ArrowRight className="w-4 h-4" />
+                  </Button>
+                </Link>
+                <Link href="/" className="block w-full">
+                  <Button variant="outline" className="w-full gap-1.5 text-xs text-gray-600">
+                    <Home className="w-3.5 h-3.5" /> Return to Home
+                  </Button>
+                </Link>
+              </div>
+            </div>
+
+            <CardFooter className="justify-center border-t border-gray-100 bg-gray-50/50 py-3 text-xs text-gray-400">
+              Code Impact &bull; Rigorous Curriculum Assessment
+            </CardFooter>
+          </Card>
+        </main>
+
+        <footer className="border-t border-gray-200 bg-white py-4 text-center text-xs text-gray-400">
+          Code Impact &copy; 2026.
+        </footer>
+      </div>
+    );
+  }
+
+  // 2. PUBLISHED RESULT VIEW: Official, finalized results
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA]">
       <header className="border-b border-gray-200 bg-white py-4 px-6">
         <div className="max-w-4xl mx-auto flex items-center justify-between">
           <CodeImpactLogo size="md" />
-          <Badge variant={isPendingPractical ? 'warning' : 'success'}>
-            {isPendingPractical ? 'Submitted (Practical Pending)' : 'Submitted & Evaluated'}
-          </Badge>
+          <Badge variant="success">Published & Verified</Badge>
         </div>
       </header>
 
       <main className="flex-1 max-w-xl mx-auto w-full px-6 py-10 flex flex-col justify-center">
         <Card className="text-center overflow-hidden shadow-sm">
           <div className="p-8 pb-6 space-y-4">
-            <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto ${
-              isPendingPractical ? 'bg-amber-100 text-amber-600' : 'bg-green-100 text-green-600'
-            }`}>
-              {isPendingPractical ? <AlertTriangle className="w-8 h-8" /> : <CheckCircle2 className="w-8 h-8" />}
+            <div className="w-16 h-16 rounded-full bg-green-100 text-green-600 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-8 h-8" />
             </div>
 
-            <h1 className="text-2xl font-extrabold text-gray-900">
-              Examination Completed!
-            </h1>
-            <p className="text-sm text-gray-600">
-              Thank you, <strong className="text-gray-900">{submission.studentName}</strong>. Your examination has been recorded.
-            </p>
-
-            {/* Provisional Warning Notice if practical review is pending */}
-            {isPendingPractical && (
-              <div className="text-left bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-800 space-y-1">
-                <div className="font-bold flex items-center gap-1.5 text-amber-900">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                  Provisional Score — Practical Evaluation Pending
-                </div>
-                <p className="text-amber-700 leading-relaxed">
-                  Your objective questions have been deterministically evaluated. Practical coding questions require manual rubric evaluation by your instructor. Your final score will be updated upon review completion.
-                </p>
-              </div>
-            )}
+            <div>
+              <h1 className="text-2xl font-extrabold text-gray-900">
+                Official Examination Scorecard
+              </h1>
+              <p className="text-sm text-gray-600 mt-1">
+                Candidate: <strong className="text-gray-900">{submission.studentName}</strong>
+                {submission.studentReference && (
+                  <span className="text-gray-400 font-mono text-xs ml-2">
+                    ({submission.studentReference})
+                  </span>
+                )}
+              </p>
+            </div>
 
             {/* Scorecard Box */}
             <div className="my-6 p-6 bg-gray-50 rounded-2xl border border-gray-200 space-y-3">
               <div className="text-xs uppercase font-bold tracking-wider text-gray-500">
-                Score Summary {isPendingPractical && '(Provisional)'}
+                Final Assessment Score
               </div>
               <div className="text-4xl font-extrabold text-gray-900 tracking-tight">
                 {submission.marksObtained} <span className="text-xl text-gray-400 font-normal">/ {submission.totalMarks}</span>
@@ -149,8 +253,8 @@ export default function ExamResultPage({
                   {submission.percentage}%
                 </span>
                 <span className="text-gray-300">&bull;</span>
-                <Badge variant={isPendingPractical ? 'warning' : isPassed ? 'success' : 'error'}>
-                  {isPendingPractical ? 'PROVISIONAL' : isPassed ? 'PASSED' : 'NEEDS REVISION'}
+                <Badge variant={isPassed ? 'success' : 'error'}>
+                  {isPassed ? 'PASSED' : 'NEEDS REVISION'}
                 </Badge>
               </div>
 
@@ -160,9 +264,7 @@ export default function ExamResultPage({
                   Objective Score: <strong className="text-gray-800">{submission.autoMarksObtained ?? submission.marksObtained} pts</strong>
                 </div>
                 <div>
-                  Practical Score: <strong className="text-gray-800">
-                    {submission.manualMarksObtained !== undefined ? `${submission.manualMarksObtained} pts` : isPendingPractical ? 'Pending' : '0 pts'}
-                  </strong>
+                  Practical Score: <strong className="text-gray-800">{submission.manualMarksObtained ?? 0} pts</strong>
                 </div>
               </div>
             </div>
@@ -213,9 +315,7 @@ export default function ExamResultPage({
               </div>
               <div className="flex items-center gap-2">
                 <Award className="w-4 h-4 text-gray-400" />
-                <span>Status: <strong className={isPendingPractical ? 'text-amber-600' : 'text-green-700'}>
-                  {isPendingPractical ? 'Provisional' : 'Authoritative'}
-                </strong></span>
+                <span>Result: <strong className="text-green-700">Official & Verified</strong></span>
               </div>
             </div>
 
@@ -227,11 +327,11 @@ export default function ExamResultPage({
                 className="block w-full"
               >
                 <Button className="w-full gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-sm">
-                  <Download className="w-4 h-4" /> Download Performance Report (PDF)
+                  <Download className="w-4 h-4" /> Download Official PDF Report
                 </Button>
               </a>
               <p className="text-[11px] text-gray-400">
-                Official Code Impact Performance Report &bull; Includes topic breakdown and diagnostic insights.
+                Official Code Impact Performance Report &bull; Traced directly to curriculum syllabus.
               </p>
             </div>
           </div>
