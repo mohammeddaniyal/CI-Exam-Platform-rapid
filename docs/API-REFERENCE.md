@@ -18,14 +18,40 @@
   - Client payloads during active examinations NEVER include correct answers, explanation text, or option correctness flags.
   - Candidate access codes are hashed using `scrypt` and are NEVER returned in subsequent API responses.
   - Candidate result lookups are protected by constant-time verification and brute-force rate-limiting.
+  - All instructor routes (`GET/POST /api/exams`, `PUT /api/exams/[id]`, `GET /api/submissions`, `POST /api/submissions/[id]/grade`, `GET /api/reports/[submissionId]?type=instructor`, and full audit details on `GET /api/submissions/[id]`) require a valid server-signed `ci_instructor_auth` `HttpOnly` cookie and return `401 Unauthorized` when missing or expired.
+
+---
+
+## 1A. Instructor Authentication API
+
+### 1A.1 Check Instructor Session Status
+- **Route:** `GET /api/instructor/auth`
+- **Response (200 OK):**
+  ```json
+  {
+    "authenticated": false,
+    "configured": true
+  }
+  ```
+
+### 1A.2 Authenticate Instructor with Access Key
+- **Route:** `POST /api/instructor/auth`
+- **Rate Limit:** Max 5 failed attempts per 15-minute window per client IP (`429 Too Many Requests`).
+- **Request Body:** `{ "accessKey": "..." }`
+- **Response (200 OK):** Sets signed `ci_instructor_auth` `HttpOnly` cookie (`SameSite=Lax`, `Secure` in production) and returns `{ "authenticated": true }`.
+- **Errors:** `400 Bad Request` (missing key), `401 Unauthorized` (invalid key), `429 Too Many Requests` (rate limit locked), `503 Service Unavailable` (`INSTRUCTOR_ACCESS_KEY` unconfigured in production).
+
+### 1A.3 Sign Out Instructor
+- **Route:** `DELETE /api/instructor/auth`
+- **Response (200 OK):** Clears `ci_instructor_auth` cookie and returns `{ "authenticated": false }`.
 
 ---
 
 ## 2. Examinations API
 
-### 2.1 List All Examinations
+### 2.1 List All Examinations (Instructor Only — Requires `ci_instructor_auth`)
 - **Route:** `GET /api/exams`
-- **Description:** Returns all examinations stored in the repository.
+- **Description:** Returns all examinations stored in the repository. Returns `401 Unauthorized` without a valid instructor session cookie.
 - **Response (200 OK):**
   ```json
   {
@@ -44,8 +70,9 @@
   }
   ```
 
-### 2.2 Create New Examination
+### 2.2 Create New Examination (Instructor Only — Requires `ci_instructor_auth`)
 - **Route:** `POST /api/exams`
+- **Errors:** `401 Unauthorized` if unauthenticated; `400 Bad Request` if title, duration, or sections are missing.
 - **Request Body:**
   ```json
   {
@@ -89,7 +116,7 @@
   }
   ```
 
-### 2.4 Update / Publish Examination
+### 2.4 Update / Publish Examination (Instructor Only — Requires `ci_instructor_auth`)
 - **Route:** `PUT /api/exams/[id]`
 - **Request Body:**
   ```json
@@ -103,10 +130,10 @@
 
 ## 3. Submissions API
 
-### 3.1 List Submissions
+### 3.1 List Submissions (Instructor Only — Requires `ci_instructor_auth`)
 - **Route:** `GET /api/submissions`
 - **Query Parameters:** `examId` (optional filter)
-- **Description:** Returns candidate submissions. Credential hashes and salts are stripped.
+- **Description:** Returns candidate submissions. Credential hashes and salts are stripped. Returns `401 Unauthorized` without a valid instructor session.
 - **Response (200 OK):**
   ```json
   {
@@ -154,9 +181,11 @@
   ```
   *(Note: `accessCode` is returned exactly once during initialization).*
 
-### 3.3 Get Submission Details
+### 3.3 Get Submission Details (Scoped by Role)
 - **Route:** `GET /api/submissions/[id]`
-- **Description:** Returns submission state, exam definition, and evaluation report if available.
+- **Description:**
+  - When authenticated with `ci_instructor_auth`: returns full `{ submission, exam, report }` for instructor review.
+  - When called publicly by the candidate UI: while unpublished, returns only in-progress/pending status metadata and saved answers (strips `exam`, `report`, `practicalGrades`, and scores); when published, returns published summary + section breakdown only (no canonical answer keys or explanations).
 - **Response (200 OK):**
   ```json
   {
@@ -212,9 +241,9 @@
 
 ## 4. Evaluation & Instructor Grading API
 
-### 4.1 Instructor Grading Actions
+### 4.1 Instructor Grading Actions (Instructor Only — Requires `ci_instructor_auth`)
 - **Route:** `POST /api/submissions/[id]/grade`
-- **Description:** Handles practical rubric grading, evaluation finalization, publication, reopening, and credential regeneration.
+- **Description:** Handles practical rubric grading, evaluation finalization, publication, reopening, and credential regeneration. Returns `401 Unauthorized` without a valid instructor session.
 
 #### A. Grade Practical Question (Rubric):
 - **Request Body:**
@@ -329,7 +358,7 @@
 - **Description:** Generates and streams an official Code Impact PDF report.
 - **Security Check:**
   - If `type=student`: Blocked with `403 Forbidden` if result is not published.
-  - If `type=instructor`: Full audit report streamed directly.
+  - If `type=instructor`: Requires valid `ci_instructor_auth` instructor session cookie (`401 Unauthorized` otherwise).
 - **Response (200 OK):**
   - `Content-Type`: `application/pdf`
   - `Content-Disposition`: `attachment; filename="Code-Impact-Student-Report-Alex_Morgan-sub-123.pdf"`

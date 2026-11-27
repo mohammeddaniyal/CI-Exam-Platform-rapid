@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ExamSubmission, Exam } from '@/types/exam';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 
 export default function SubmissionsListPage() {
+  const router = useRouter();
   const [submissions, setSubmissions] = useState<ExamSubmission[]>([]);
   const [exams, setExams] = useState<Exam[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -33,6 +35,10 @@ export default function SubmissionsListPage() {
           fetch('/api/submissions'),
           fetch('/api/exams')
         ]);
+        if (subRes.status === 401 || examRes.status === 401) {
+          router.push('/instructor/login?next=%2Finstructor%2Fsubmissions');
+          return;
+        }
         const subData = await subRes.json();
         const examData = await examRes.json();
 
@@ -45,7 +51,7 @@ export default function SubmissionsListPage() {
       }
     }
     loadData();
-  }, []);
+  }, [router]);
 
   const examMap = new Map(exams.map(e => [e.id, e.title]));
 
@@ -207,7 +213,7 @@ export default function SubmissionsListPage() {
                     <tr key={sub.id} className="hover:bg-gray-50/75 transition-colors">
                       <td className="py-3.5 px-4">
                         <div className="font-semibold text-gray-900">{sub.studentName}</div>
-                        <div className="text-xs font-mono text-blue-700 font-medium">
+                        <div className="text-xs font-mono text-[#005075] font-medium">
                           {sub.studentReference || sub.studentId || sub.id}
                         </div>
                         {sub.studentEmail && (
@@ -247,7 +253,7 @@ export default function SubmissionsListPage() {
                         {sub.evaluationStatus === 'published' ? (
                           <Badge variant="success">Published (v{sub.resultVersion || 1})</Badge>
                         ) : sub.evaluationStatus === 'ready_to_publish' ? (
-                          <Badge variant="default" className="bg-blue-600 text-white">Ready to Publish</Badge>
+                          <Badge variant="default" className="bg-[#005075] text-white">Ready to Publish</Badge>
                         ) : sub.evaluationStatus === 'under_review' ? (
                           <Badge variant="warning" className="bg-purple-100 text-purple-800 border-purple-200">Under Review</Badge>
                         ) : isPending ? (
@@ -278,7 +284,7 @@ export default function SubmissionsListPage() {
                             href={`/api/reports/${sub.id}?type=student`}
                             download
                             title="Download Student Report PDF"
-                            className="p-1.5 text-gray-500 hover:text-blue-600 rounded hover:bg-gray-100 transition-colors"
+                            className="p-1.5 text-gray-500 hover:text-[#FF5800] rounded hover:bg-gray-100 transition-colors"
                           >
                             <Download className="w-4 h-4" />
                           </a>

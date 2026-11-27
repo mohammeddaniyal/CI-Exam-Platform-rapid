@@ -105,10 +105,21 @@ export async function POST(request: Request) {
       passed: submission.passed,
       publishedAt: submission.publishedAt,
       resultVersion: submission.resultVersion || 1,
-      sectionSummaries: report?.sectionSummaries || [],
-      topicBreakdown: report?.topicBreakdown || [],
+      sectionSummaries:
+        report?.sectionSummaries ||
+        (report?.sectionBreakdown ? Object.values(report.sectionBreakdown) : []),
+      topicBreakdown: report?.topicBreakdown
+        ? Object.entries(report.topicBreakdown).map(([topic, d]: any) => ({
+            topic,
+            domain: d.domain,
+            totalQuestions: d.questionsCount,
+            marksAvailable: d.marksAvailable,
+            marksAwarded: d.marksObtained,
+            percentage: d.percentage,
+          }))
+        : [],
       strengths: report?.strengths || [],
-      revisionAreas: report?.revisionAreas || [],
+      revisionAreas: report?.weakAreas || report?.revisionAreas || [],
       practicalResults: report?.questionResults
         ?.filter((q: any) => q.type === 'practical')
         ?.map((q: any) => ({

@@ -10,6 +10,8 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { QuestionContent } from '@/components/content/question-content';
 import { InlineContent } from '@/components/content/inline-content';
+import { LiveCodePreview } from '@/components/exam/live-code-preview';
+import { resolvePracticalCode } from '@/lib/preview/build-preview-document';
 import { formatTimeRemaining } from '@/lib/utils';
 import {
   Clock,
@@ -20,7 +22,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   RefreshCw,
-  Play,
   ArrowUp,
   ArrowDown,
   Layers,
@@ -29,6 +30,22 @@ import {
   ArrowRight,
   ShieldCheck
 } from 'lucide-react';
+
+function isAnswerPopulated(val: unknown): boolean {
+  if (val === undefined || val === null || val === '') return false;
+  if (Array.isArray(val)) return val.length > 0;
+  if (typeof val === 'object') {
+    if ('html' in val || 'css' in val) {
+      const code = val as { html?: unknown; css?: unknown };
+      return (
+        (typeof code.html === 'string' && code.html.trim().length > 0) ||
+        (typeof code.css === 'string' && code.css.trim().length > 0)
+      );
+    }
+    return Object.keys(val).length > 0;
+  }
+  return true;
+}
 
 export default function TakeExamPage({
   params,
@@ -48,10 +65,13 @@ export default function TakeExamPage({
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [reviews, setReviews] = useState<Record<string, boolean>>({});
 
-  // Practical code state for current question
-  const [practicalCode, setPracticalCode] = useState<{ html: string; css: string }>({ html: '', css: '' });
+  // Practical editor tab & explicit preview refresh counter
   const [practicalTab, setPracticalTab] = useState<'html' | 'css'>('html');
-  const [previewSrc, setPreviewSrc] = useState<string>('');
+  const [previewRefreshCounter, setPreviewRefreshCounter] = useState<number>(0);
+
+  // Debounced autosave timers/payloads so rapid typing in HTML/CSS preserves every edit
+  const saveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const pendingSavesRef = useRef<Record<string, { questionId: string; val: any; isReview: boolean }>>({});
 
   // Timer state in seconds remaining
   const [secondsRemaining, setSecondsRemaining] = useState<number>(1800);
@@ -147,49 +167,31 @@ export default function TakeExamPage({
 
   // Current Question helper
   const currentQuestion: SanitizedQuestion | undefined = session?.questions[currentIndex];
+  const currentPracticalCode =
+    currentQuestion?.type === 'practical'
+      ? resolvePracticalCode(currentQuestion, answers[currentQuestion.id])
+      : { html: '', css: '' };
 
-  // Set practical starter code when switching to practical question
+  // Reset editor tab when navigating to a different practical question without altering saved HTML/CSS
   useEffect(() => {
     if (currentQuestion && currentQuestion.type === 'practical') {
-      const existing = answers[currentQuestion.id];
-      if (existing && typeof existing === 'object' && ('html' in existing || 'css' in existing)) {
-        setPracticalCode(existing);
-        updatePreview(existing.html || '', existing.css || '');
-      } else {
-        const initial = {
-          html: currentQuestion.starterCode || '<div class="container">\n  <h1>Hello Code Impact</h1>\n</div>',
-          css: '/* Write your CSS styles here */\n',
-        };
-        setPracticalCode(initial);
-        updatePreview(initial.html, initial.css);
-      }
+      setPracticalTab(currentQuestion.codeLanguage === 'css' ? 'css' : 'html');
     }
-  }, [currentIndex, currentQuestion]);
+  }, [currentQuestion?.id, currentQuestion?.type, currentQuestion?.codeLanguage]);
 
-  const updatePreview = (html: string, css: string) => {
-    const combined = `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <meta charset="utf-8">
-          <style>${css}</style>
-        </head>
-        <body style="margin: 12px; font-family: sans-serif;">
-          ${html}
-        </body>
-      </html>
-    `;
-    setPreviewSrc(combined);
-  };
+  // Flush any debounced practical/text writes before unmount
+  useEffect(() => {
+    return () => {
+      for (const timer of Object.values(saveTimersRef.current)) {
+        clearTimeout(timer);
+      }
+    };
+  }, []);
 
-  // 3. Save Answer Handler (Debounced to Server & Local State)
-  const saveAnswer = async (questionId: string, val: any, isReview?: boolean) => {
+  const persistAnswerToServer = async (questionId: string, val: any, isReview?: boolean) => {
     if (!submissionId) return;
-
-    const newAnswers = { ...answers, [questionId]: val };
-    setAnswers(newAnswers);
-
     const isMarked = isReview !== undefined ? isReview : reviews[questionId] || false;
+    delete pendingSavesRef.current[questionId];
 
     setSaveStatus('saving');
     try {
@@ -211,6 +213,50 @@ export default function TakeExamPage({
     } catch {
       setSaveStatus('error');
     }
+  };
+
+  const flushPendingSaves = async () => {
+    const entries = Object.values(pendingSavesRef.current);
+    for (const timer of Object.values(saveTimersRef.current)) {
+      clearTimeout(timer);
+    }
+    saveTimersRef.current = {};
+    await Promise.all(
+      entries.map((entry) => persistAnswerToServer(entry.questionId, entry.val, entry.isReview))
+    );
+  };
+
+  // 3. Save Answer Handler (Immediate Functional State + Optional Debounce to Server)
+  const saveAnswer = async (
+    questionId: string,
+    val: any,
+    isReview?: boolean,
+    options: { debounceMs?: number } = {}
+  ) => {
+    if (!submissionId) return;
+
+    setAnswers((prev) => ({ ...prev, [questionId]: val }));
+    const isMarked = isReview !== undefined ? isReview : reviews[questionId] || false;
+
+    const debounceMs = options.debounceMs ?? 0;
+    if (debounceMs > 0) {
+      if (saveTimersRef.current[questionId]) {
+        clearTimeout(saveTimersRef.current[questionId]);
+      }
+      pendingSavesRef.current[questionId] = { questionId, val, isReview: isMarked };
+      setSaveStatus('saving');
+      saveTimersRef.current[questionId] = setTimeout(() => {
+        delete saveTimersRef.current[questionId];
+        void persistAnswerToServer(questionId, val, isMarked);
+      }, debounceMs);
+      return;
+    }
+
+    if (saveTimersRef.current[questionId]) {
+      clearTimeout(saveTimersRef.current[questionId]);
+      delete saveTimersRef.current[questionId];
+    }
+    await persistAnswerToServer(questionId, val, isMarked);
   };
 
   const toggleReview = (qId: string) => {
@@ -246,11 +292,12 @@ export default function TakeExamPage({
     saveAnswer(qId, newSeq);
   };
 
-  // Practical code change
+  // Practical code change (functional updater prevents dropping sibling HTML/CSS tab edits)
   const handlePracticalChange = (type: 'html' | 'css', content: string) => {
-    const updated = { ...practicalCode, [type]: content };
-    setPracticalCode(updated);
-    saveAnswer(currentQuestion!.id, updated);
+    if (!currentQuestion) return;
+    const base = resolvePracticalCode(currentQuestion, answers[currentQuestion.id]);
+    const updated = { ...base, [type]: content };
+    void saveAnswer(currentQuestion.id, updated, undefined, { debounceMs: 250 });
   };
 
   // Auto-submit when timer expires
@@ -265,6 +312,7 @@ export default function TakeExamPage({
     setErrorMsg(null);
 
     try {
+      await flushPendingSaves();
       const res = await fetch(`/api/submissions/${submissionId}`, {
         method: 'POST',
       });
@@ -380,7 +428,7 @@ export default function TakeExamPage({
 
             <div className="space-y-2.5 pt-2">
               <Link href="/check-result" className="block w-full">
-                <Button className="w-full gap-2 text-sm font-semibold">
+                <Button className="w-full gap-2 text-sm font-semibold bg-[#FF5800] hover:bg-[#e04d00] text-white shadow-xs">
                   Go to Result Portal <ArrowRight className="w-4 h-4" />
                 </Button>
               </Link>
@@ -406,12 +454,7 @@ export default function TakeExamPage({
 
   // Answer stats for navigation and modal
   const totalQuestions = session.questions.length;
-  const answeredCount = Object.keys(answers).filter((qId) => {
-    const val = answers[qId];
-    if (val === undefined || val === null || val === '') return false;
-    if (Array.isArray(val) && val.length === 0) return false;
-    return true;
-  }).length;
+  const answeredCount = Object.keys(answers).filter((qId) => isAnswerPopulated(answers[qId])).length;
   const unansweredCount = totalQuestions - answeredCount;
   const reviewCount = Object.values(reviews).filter(Boolean).length;
   const currentSection = session.sections?.find((s) => s.questionIds.includes(currentQuestion.id));
@@ -437,7 +480,7 @@ export default function TakeExamPage({
                 : 'bg-gray-50 text-gray-800 border-gray-200'
             }`}
           >
-            <Clock className={`w-4 h-4 ${secondsRemaining < 300 ? 'text-red-500' : 'text-blue-600'}`} />
+            <Clock className={`w-4 h-4 ${secondsRemaining < 300 ? 'text-red-500' : 'text-[#005075]'}`} />
             <span>{formatTimeRemaining(secondsRemaining)}</span>
           </div>
 
@@ -468,13 +511,13 @@ export default function TakeExamPage({
                 Questions
               </span>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-blue-600">
+                <span className="text-xs font-semibold text-[#005075]">
                   {answeredCount}/{totalQuestions}
                 </span>
                 <button
                   type="button"
                   onClick={() => setIsMobilePaletteOpen(!isMobilePaletteOpen)}
-                  className="lg:hidden text-xs font-semibold px-2 py-1 rounded bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors"
+                  className="lg:hidden text-xs font-semibold px-2 py-1 rounded bg-slate-100 text-[#005075] hover:bg-slate-200 transition-colors"
                 >
                   {isMobilePaletteOpen ? 'Hide' : 'Show All'}
                 </button>
@@ -496,22 +539,14 @@ export default function TakeExamPage({
                     if (secQuestions.length === 0) return null;
 
                     const isCurrentSection = sec.id === currentSection?.id;
-                    const secAnsweredCount = secQuestions.filter(({ q }) => {
-                      const val = answers[q.id];
-                      return (
-                        val !== undefined &&
-                        val !== null &&
-                        val !== '' &&
-                        (!Array.isArray(val) || val.length > 0)
-                      );
-                    }).length;
+                    const secAnsweredCount = secQuestions.filter(({ q }) => isAnswerPopulated(answers[q.id])).length;
 
                     return (
                       <div
                         key={sec.id}
                         className={`p-2.5 rounded-xl border transition-colors ${
                           isCurrentSection
-                            ? 'border-blue-300 bg-blue-50/40'
+                            ? 'border-[#005075]/40 bg-[#005075]/5'
                             : 'border-gray-100 bg-gray-50/50'
                         }`}
                       >
@@ -526,11 +561,7 @@ export default function TakeExamPage({
                         <div className="grid grid-cols-4 gap-1.5">
                           {secQuestions.map(({ q, idx }) => {
                             const isCurrent = idx === currentIndex;
-                            const isAnswered =
-                              answers[q.id] !== undefined &&
-                              answers[q.id] !== null &&
-                              answers[q.id] !== '' &&
-                              (!Array.isArray(answers[q.id]) || answers[q.id].length > 0);
+                            const isAnswered = isAnswerPopulated(answers[q.id]);
                             const isReview = reviews[q.id];
 
                             let btnStyle = 'bg-white text-gray-700 border-gray-200 hover:border-gray-400';
@@ -541,7 +572,7 @@ export default function TakeExamPage({
                             }
 
                             if (isCurrent) {
-                              btnStyle += ' ring-2 ring-blue-600 ring-offset-1 border-blue-600 font-extrabold';
+                              btnStyle += ' ring-2 ring-[#FF5800] ring-offset-1 border-[#FF5800] font-extrabold text-[#05192F]';
                             }
 
                             return (
@@ -947,7 +978,7 @@ export default function TakeExamPage({
                         onClick={() => setPracticalTab('html')}
                         className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
                           practicalTab === 'html'
-                            ? 'bg-blue-600 text-white'
+                            ? 'bg-[#05192F] text-white'
                             : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                         }`}
                       >
@@ -958,7 +989,7 @@ export default function TakeExamPage({
                         onClick={() => setPracticalTab('css')}
                         className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
                           practicalTab === 'css'
-                            ? 'bg-blue-600 text-white'
+                            ? 'bg-[#05192F] text-white'
                             : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                         }`}
                       >
@@ -967,10 +998,11 @@ export default function TakeExamPage({
                     </div>
 
                     <Button
+                      type="button"
                       size="sm"
                       variant="outline"
                       className="gap-1.5 text-xs h-8"
-                      onClick={() => updatePreview(practicalCode.html, practicalCode.css)}
+                      onClick={() => setPreviewRefreshCounter((prev) => prev + 1)}
                     >
                       <RefreshCw className="w-3.5 h-3.5" /> Refresh Preview
                     </Button>
@@ -982,29 +1014,31 @@ export default function TakeExamPage({
                     <div className="flex flex-col border border-gray-300 rounded-xl overflow-hidden bg-gray-900">
                       <div className="px-3 py-1.5 bg-gray-800 text-[11px] font-mono text-gray-300 flex items-center justify-between">
                         <span>{practicalTab.toUpperCase()} Editor</span>
-                        <span className="text-gray-500 text-[10px]">Autosaved</span>
+                        <span className="text-gray-500 text-[10px]">
+                          {saveStatus === 'saving' ? 'Saving...' : 'Autosaved'}
+                        </span>
                       </div>
                       <textarea
+                        aria-label={`${practicalTab.toUpperCase()} Code Editor`}
+                        spellCheck={false}
                         className="w-full h-64 p-3 bg-gray-900 text-gray-100 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-blue-400 resize-y"
-                        value={practicalTab === 'html' ? practicalCode.html : practicalCode.css}
+                        value={practicalTab === 'html' ? currentPracticalCode.html : currentPracticalCode.css}
                         onChange={(e) => handlePracticalChange(practicalTab, e.target.value)}
                         placeholder={`Write your ${practicalTab.toUpperCase()} code here...`}
                       />
                     </div>
 
                     {/* Sandboxed Live Preview Panel */}
-                    <div className="flex flex-col border border-gray-300 rounded-xl overflow-hidden bg-white">
-                      <div className="px-3 py-1.5 bg-gray-100 text-[11px] font-mono text-gray-600 flex items-center justify-between border-b border-gray-200">
-                        <span>Browser Preview (Isolated Sandbox)</span>
-                        <Play className="w-3 h-3 text-green-600" />
-                      </div>
-                      <iframe
-                        title="Code Preview"
-                        sandbox="allow-scripts"
-                        srcDoc={previewSrc}
-                        className="w-full h-64 border-none bg-white"
-                      />
-                    </div>
+                    <LiveCodePreview
+                      key={currentQuestion.id}
+                      html={currentPracticalCode.html}
+                      css={currentPracticalCode.css}
+                      previewKey={currentQuestion.id}
+                      refreshTrigger={previewRefreshCounter}
+                      title="Code Preview"
+                      headerLabel="Browser Preview (Isolated Sandbox)"
+                      heightClassName="h-64"
+                    />
                   </div>
                 </div>
               )}
@@ -1025,7 +1059,7 @@ export default function TakeExamPage({
             {currentIndex < totalQuestions - 1 ? (
               <Button
                 onClick={() => setCurrentIndex((prev) => Math.min(totalQuestions - 1, prev + 1))}
-                className="gap-1.5 text-sm"
+                className="gap-1.5 text-sm bg-[#FF5800] hover:bg-[#e04d00] text-white"
               >
                 Next <ChevronRight className="w-4 h-4" />
               </Button>

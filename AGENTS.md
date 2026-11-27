@@ -121,8 +121,9 @@ Do **NOT** implement or propose any of the following:
 
 - **Never perform destructive git commands:** Do not run `git reset --hard` or `git clean -fd` without explicit user instruction.
 - **Never delete or modify files in `notes/`:** Curriculum lessons are read-only assets.
-- **Never commit credentials:** Keep `.test-credentials.json` and local testing guides git-ignored.
+- **Never commit credentials:** Keep `.env*`, `.data/`, `.test-credentials.json`, and local testing guides git-ignored and verify staged files before committing.
 - **Verify before declaring done:** Always run `npm test`, `npm run typecheck`, and `npm run build` before concluding work.
+- **Auto-Commit & Push After Verified Work:** The repository owner has granted permanent authorization to commit and push verified changes without asking for confirmation. Once checks pass cleanly and no sensitive/ignored files are staged, commit with a clear, descriptive conventional commit message and push to `origin main`.
 
 ---
 
@@ -131,12 +132,12 @@ Do **NOT** implement or propose any of the following:
 All developers and agents should refer to these modular technical documents:
 - [README.md](README.md) — System overview, setup guide, and developer manual.
 - [PROJECT-STATE.md](PROJECT-STATE.md) — Live verified status of features and metrics.
-- [DECISIONS.md](DECISIONS.md) — 21 ratified architectural decision records.
+- [DECISIONS.md](DECISIONS.md) — 26 ratified architectural decision records.
 - [PROGRESS.md](PROGRESS.md) — Chronological milestone development history.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System design, two-phase grading lifecycle, and security model.
 - [docs/DATABASE.md](docs/DATABASE.md) — Dual persistence architecture: local file store and Supabase schema.
 - [docs/API-REFERENCE.md](docs/API-REFERENCE.md) — Complete REST API reference, request/response formats, and security rules.
-- [docs/EXAMINATION-BLUEPRINT.md](docs/EXAMINATION-BLUEPRINT.md) — 54 questions, 7 sections, 100 marks, and timing specifications.
+- [docs/EXAMINATION-BLUEPRINT.md](docs/EXAMINATION-BLUEPRINT.md) — 35 active questions (7 sections, 100 marks, 60 minutes) and question bank partition.
 - [docs/CURRICULUM-COVERAGE.md](docs/CURRICULUM-COVERAGE.md) — 112 concepts mapped to syllabus notes and question IDs.
 - [docs/CURRICULUM-INVENTORY.md](docs/CURRICULUM-INVENTORY.md) — 18-lesson curriculum inventory and pedagogical boundaries.
 - [docs/UI-UX-GUIDELINES.md](docs/UI-UX-GUIDELINES.md) — Design tokens, color system, typography, and component standards.

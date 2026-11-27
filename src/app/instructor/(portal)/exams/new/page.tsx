@@ -237,6 +237,11 @@ export default function NewExamPage() {
         }),
       });
 
+      if (res.status === 401) {
+        router.push('/instructor/login?next=%2Finstructor%2Fexams%2Fnew');
+        return;
+      }
+
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Failed to create examination.');

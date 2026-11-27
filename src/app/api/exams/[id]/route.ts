@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { ExamRepository } from '@/lib/data/exam-repository';
+import { requireInstructorApi } from '@/lib/security/instructor-auth';
 
 export async function GET(
   request: Request,
@@ -26,6 +27,9 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const authError = await requireInstructorApi(request);
+  if (authError) return authError;
+
   try {
     const { id } = await params;
     const body = await request.json();

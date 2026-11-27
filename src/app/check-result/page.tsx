@@ -40,9 +40,15 @@ interface PublishedResult {
     sectionId: string;
     title: string;
     totalQuestions: number;
+    attemptedCount?: number;
+    unansweredCount?: number;
+    correctCount?: number;
+    incorrectCount?: number;
+    partiallyCorrectCount?: number;
     marksAvailable: number;
     marksAwarded: number;
     percentage: number;
+    isPractical?: boolean;
   }>;
   topicBreakdown: Array<{
     topic: string;
@@ -154,7 +160,7 @@ export default function CheckResultPage() {
                 <Home className="w-3.5 h-3.5" /> Home
               </Button>
             </Link>
-            <span className="text-xs font-semibold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[#FF5800] bg-orange-50 px-2.5 py-1 rounded-full border border-orange-200">
               Result Portal
             </span>
           </div>
@@ -182,7 +188,7 @@ export default function CheckResultPage() {
                 href={`/api/reports/${publishedResult.submissionId}?type=student`}
                 download
               >
-                <Button size="sm" className="gap-2 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs">
+                <Button size="sm" className="gap-2 text-xs bg-[#FF5800] hover:bg-[#e04d00] text-white font-semibold shadow-xs">
                   <Download className="w-4 h-4" /> Download Official PDF Report
                 </Button>
               </a>
@@ -190,16 +196,16 @@ export default function CheckResultPage() {
 
             {/* Score Overview Card */}
             <Card className="border-gray-200 shadow-md bg-white overflow-hidden">
-              <CardHeader className="bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white p-6 sm:p-8">
+              <CardHeader className="bg-gradient-to-r from-[#05192F] via-[#0a2744] to-[#05192F] text-white p-6 sm:p-8">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <span className="text-xs font-bold uppercase tracking-wider text-blue-300">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#FF5800]">
                       Official Examination Result
                     </span>
                     <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-1">
                       {publishedResult.result.studentName}
                     </h1>
-                    <p className="text-blue-100 text-xs mt-1">
+                    <p className="text-blue-100/90 text-xs mt-1">
                       Examination: <strong className="text-white">{publishedResult.result.examTitle}</strong> &bull; Reference:{' '}
                       <span className="font-mono bg-white/10 px-2 py-0.5 rounded text-white font-semibold">
                         {publishedResult.result.studentReference}
@@ -234,11 +240,11 @@ export default function CheckResultPage() {
                     </div>
                   </div>
 
-                  <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/50 text-center">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-blue-800 block">
+                  <div className="p-4 rounded-xl border border-orange-200 bg-orange-50/40 text-center">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-orange-900 block">
                       Percentage
                     </span>
-                    <div className="text-2xl sm:text-3xl font-black text-blue-900 mt-1">
+                    <div className="text-2xl sm:text-3xl font-black text-[#FF5800] mt-1">
                       {publishedResult.result.percentage}%
                     </div>
                   </div>
@@ -256,7 +262,7 @@ export default function CheckResultPage() {
                     <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 block">
                       Practical Rubric Score
                     </span>
-                    <div className="text-xl sm:text-2xl font-bold text-indigo-900 mt-1">
+                    <div className="text-xl sm:text-2xl font-bold text-[#005075] mt-1">
                       {publishedResult.result.manualMarksObtained} <span className="text-xs text-gray-400">pts</span>
                     </div>
                   </div>
@@ -321,16 +327,19 @@ export default function CheckResultPage() {
                 {publishedResult.result.sectionSummaries.length > 0 && (
                   <div className="space-y-3 pt-2">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center gap-2">
-                      <BookOpen className="w-4 h-4 text-blue-600" />
-                      Section-Wise Performance
+                      <BookOpen className="w-4 h-4 text-[#005075]" />
+                      Section-Wise Performance ({publishedResult.result.sectionSummaries.length} Sections)
                     </h3>
 
-                    <div className="border border-gray-200 rounded-xl overflow-hidden">
+                    <div className="border border-gray-200 rounded-xl overflow-hidden shadow-2xs">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-gray-50 border-b border-gray-200 text-gray-500 font-bold uppercase tracking-wider text-[10px]">
+                        <thead className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-bold uppercase tracking-wider text-[10px]">
                           <tr>
                             <th className="py-2.5 px-4">Section</th>
-                            <th className="py-2.5 px-4 text-center">Questions</th>
+                            <th className="py-2.5 px-3 text-center">Questions</th>
+                            <th className="py-2.5 px-3 text-center">Attempted</th>
+                            <th className="py-2.5 px-3 text-center">Correct</th>
+                            <th className="py-2.5 px-3 text-center">Incorrect</th>
                             <th className="py-2.5 px-4 text-right">Marks Obtained</th>
                             <th className="py-2.5 px-4 text-right">Percentage</th>
                           </tr>
@@ -338,12 +347,26 @@ export default function CheckResultPage() {
                         <tbody className="divide-y divide-gray-100">
                           {publishedResult.result.sectionSummaries.map((sec) => (
                             <tr key={sec.sectionId} className="hover:bg-gray-50/50">
-                              <td className="py-2.5 px-4 font-semibold text-gray-900">{sec.title}</td>
-                              <td className="py-2.5 px-4 text-center text-gray-600">{sec.totalQuestions}</td>
+                              <td className="py-2.5 px-4 font-semibold text-gray-900">
+                                <div className="flex items-center gap-2">
+                                  <span>{sec.title}</span>
+                                  {sec.isPractical && (
+                                    <Badge variant="brand" className="text-[10px] px-1.5 py-0">Practical</Badge>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 text-center text-gray-600">{sec.totalQuestions}</td>
+                              <td className="py-2.5 px-3 text-center text-gray-600">{sec.attemptedCount ?? (sec.totalQuestions - (sec.unansweredCount || 0))}</td>
+                              <td className="py-2.5 px-3 text-center font-semibold text-emerald-600">{sec.correctCount ?? 0}</td>
+                              <td className="py-2.5 px-3 text-center font-semibold text-red-600">{sec.incorrectCount ?? 0}</td>
                               <td className="py-2.5 px-4 text-right font-bold text-gray-900">
                                 {sec.marksAwarded} <span className="text-gray-400 font-normal">/ {sec.marksAvailable}</span>
                               </td>
-                              <td className="py-2.5 px-4 text-right font-semibold text-blue-700">{sec.percentage}%</td>
+                              <td className="py-2.5 px-4 text-right font-bold">
+                                <span className={sec.percentage >= 80 ? 'text-emerald-700' : sec.percentage >= 50 ? 'text-[#005075]' : 'text-amber-700'}>
+                                  {sec.percentage}%
+                                </span>
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -478,7 +501,7 @@ export default function CheckResultPage() {
                     <Button
                       type="submit"
                       size="lg"
-                      className="w-full gap-2 text-base font-semibold"
+                      className="w-full gap-2 text-base font-semibold bg-[#FF5800] hover:bg-[#e04d00] text-white shadow-sm"
                       isLoading={isLoading}
                     >
                       View Result <ArrowRight className="w-4 h-4" />

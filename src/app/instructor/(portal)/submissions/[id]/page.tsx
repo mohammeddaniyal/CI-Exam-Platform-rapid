@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, use } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ExamSubmission, Exam } from '@/types/exam';
 import { SubmissionEvaluationReport, QuestionEvaluationResult } from '@/types/question';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
@@ -9,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { QuestionContent } from '@/components/content/question-content';
 import { InlineContent } from '@/components/content/inline-content';
+import { CodeReviewViewer } from '@/components/content/code-review-viewer';
+import { LiveCodePreview } from '@/components/exam/live-code-preview';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -26,7 +29,9 @@ import {
   Key,
   Copy,
   Globe,
-  RotateCcw
+  RotateCcw,
+  BookOpen,
+  Layers
 } from 'lucide-react';
 
 export default function InstructorSubmissionDetailPage({
@@ -35,6 +40,7 @@ export default function InstructorSubmissionDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
+  const router = useRouter();
   const [submission, setSubmission] = useState<ExamSubmission | null>(null);
   const [exam, setExam] = useState<Exam | null>(null);
   const [report, setReport] = useState<SubmissionEvaluationReport | null>(null);
@@ -57,6 +63,10 @@ export default function InstructorSubmissionDetailPage({
     async function loadSubmission() {
       try {
         const res = await fetch(`/api/submissions/${id}`);
+        if (res.status === 401) {
+          router.push(`/instructor/login?next=${encodeURIComponent(`/instructor/submissions/${id}`)}`);
+          return;
+        }
         const data = await res.json();
 
         if (data.submission) {
@@ -430,6 +440,64 @@ export default function InstructorSubmissionDetailPage({
         </div>
       </Card>
 
+      {/* Section Performance Audit Summary */}
+      {report?.sectionSummaries && report.sectionSummaries.length > 0 && (
+        <Card className="overflow-hidden border-gray-200 shadow-sm">
+          <CardHeader className="bg-gray-50 border-b border-gray-100 py-3.5 px-6">
+            <CardTitle className="text-sm font-bold text-gray-900 flex items-center gap-2">
+              <Layers className="w-4 h-4 text-[#005075]" />
+              <span>Section Performance Audit ({report.sectionSummaries.length} Sections)</span>
+            </CardTitle>
+            <CardDescription className="text-xs text-gray-500">
+              Breakdown of student attempts, marks awarded, and accuracy across examination sections
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-gray-50/80 border-b border-gray-200 text-gray-500 font-bold uppercase tracking-wider text-[10px]">
+                  <tr>
+                    <th className="py-2.5 px-5">Section</th>
+                    <th className="py-2.5 px-3 text-center">Questions</th>
+                    <th className="py-2.5 px-3 text-center">Attempted</th>
+                    <th className="py-2.5 px-3 text-center">Correct</th>
+                    <th className="py-2.5 px-3 text-center">Incorrect</th>
+                    <th className="py-2.5 px-4 text-right">Marks Obtained</th>
+                    <th className="py-2.5 px-5 text-right">Percentage</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {report.sectionSummaries.map((sec) => (
+                    <tr key={sec.sectionId} className="hover:bg-gray-50/60 transition-colors">
+                      <td className="py-2.5 px-5 font-semibold text-gray-900">
+                        <div className="flex items-center gap-2">
+                          <span>{sec.title}</span>
+                          {sec.isPractical && (
+                            <Badge variant="brand" className="text-[10px] px-1.5 py-0">Practical</Badge>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-center text-gray-600">{sec.totalQuestions || sec.questionsCount}</td>
+                      <td className="py-2.5 px-3 text-center text-gray-600">{sec.attemptedCount ?? (sec.totalQuestions - (sec.unansweredCount || 0))}</td>
+                      <td className="py-2.5 px-3 text-center font-semibold text-emerald-600">{sec.correctCount ?? 0}</td>
+                      <td className="py-2.5 px-3 text-center font-semibold text-red-600">{sec.incorrectCount ?? 0}</td>
+                      <td className="py-2.5 px-4 text-right font-bold text-gray-900">
+                        {sec.marksObtained} <span className="text-gray-400 font-normal">/ {sec.marksAvailable}</span>
+                      </td>
+                      <td className="py-2.5 px-5 text-right font-bold">
+                        <span className={sec.percentage >= 80 ? 'text-emerald-700' : sec.percentage >= 50 ? 'text-[#005075]' : 'text-amber-700'}>
+                          {sec.percentage}%
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Practical Coding Manual Grading Section */}
       {practicalQuestions.length > 0 && (
         <div className="space-y-4">
@@ -451,23 +519,6 @@ export default function InstructorSubmissionDetailPage({
             const qFeedback = instructorFeedback[q.questionId] ?? (submission.practicalGrades?.[q.questionId]?.feedback || '');
             const criteria = q.criterionResults || [];
             const currentTotalAwarded = criteria.reduce((sum, c) => sum + (qRubric[c.criterionId] ?? c.marksAwarded ?? 0), 0);
-
-            // Create live sandboxed HTML preview document
-            const previewDoc = `
-              <!DOCTYPE html>
-              <html>
-                <head>
-                  <meta charset="utf-8">
-                  <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 12px; margin: 0; background: #fff; }
-                    ${studentCode.css || ''}
-                  </style>
-                </head>
-                <body>
-                  ${studentCode.html || '<p style="color:#999;font-size:12px;">No HTML submitted.</p>'}
-                </body>
-              </html>
-            `;
 
             return (
               <Card key={q.questionId} className="border-gray-200 overflow-hidden shadow-sm">
@@ -501,44 +552,43 @@ export default function InstructorSubmissionDetailPage({
                   </div>
 
                   {/* Student Code & Sandboxed Preview Side by Side */}
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    {/* Code tabs */}
-                    <div className="space-y-3">
-                      <div>
-                        <div className="text-xs font-semibold text-gray-700 mb-1 flex items-center justify-between">
-                          <span>Submitted HTML</span>
-                          <span className="text-[10px] text-gray-400">index.html</span>
-                        </div>
-                        <pre className="p-3 bg-gray-900 text-gray-100 rounded-lg text-xs font-mono overflow-x-auto max-h-48 border border-gray-800">
-                          <code>{studentCode.html || '<!-- No HTML submitted -->'}</code>
-                        </pre>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    {/* Professional Code Review Viewer */}
+                    <div>
+                      <div className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center justify-between">
+                        <span className="flex items-center gap-1.5 font-bold text-gray-900">
+                          <Code2 className="w-4 h-4 text-[#FF5800]" />
+                          <span>Submitted Source Code</span>
+                        </span>
+                        <span className="text-[11px] text-gray-400">Preserves original syntax &amp; linebreaks</span>
                       </div>
-
-                      <div>
-                        <div className="text-xs font-semibold text-gray-700 mb-1 flex items-center justify-between">
-                          <span>Submitted CSS</span>
-                          <span className="text-[10px] text-gray-400">style.css</span>
-                        </div>
-                        <pre className="p-3 bg-gray-900 text-gray-100 rounded-lg text-xs font-mono overflow-x-auto max-h-48 border border-gray-800">
-                          <code>{studentCode.css || '/* No CSS submitted */'}</code>
-                        </pre>
-                      </div>
+                      <CodeReviewViewer
+                        html={studentCode.html || ''}
+                        css={studentCode.css || ''}
+                        className="h-[360px]"
+                      />
                     </div>
 
                     {/* Safe Sandboxed Iframe Preview */}
                     <div>
-                      <div className="text-xs font-semibold text-gray-700 mb-1 flex items-center gap-1.5">
-                        <Eye className="w-3.5 h-3.5 text-blue-600" />
-                        <span>Live Sandboxed Preview</span>
+                      <div className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center justify-between">
+                        <span className="flex items-center gap-1.5 font-bold text-gray-900">
+                          <Eye className="w-4 h-4 text-[#005075]" />
+                          <span>Live Sandboxed Preview</span>
+                        </span>
+                        <span className="text-[11px] text-gray-400">Isolated &bull; Safe execution</span>
                       </div>
-                      <div className="border border-gray-200 rounded-lg overflow-hidden bg-white shadow-inner h-[260px]">
-                        <iframe
-                          title={`Preview for ${q.questionId}`}
-                          sandbox="allow-scripts"
-                          srcDoc={previewDoc}
-                          className="w-full h-full border-0"
-                        />
-                      </div>
+                      <LiveCodePreview
+                        html={studentCode.html || ''}
+                        css={studentCode.css || ''}
+                        previewKey={q.questionId}
+                        title={`Preview for ${q.questionId}`}
+                        headerLabel="Sandboxed Submission Output"
+                        emptyHtmlMessage="No HTML submitted."
+                        heightClassName="h-[325px]"
+                        debounceMs={0}
+                        className="border-gray-200 shadow-xs"
+                      />
                     </div>
                   </div>
 
@@ -653,49 +703,132 @@ export default function InstructorSubmissionDetailPage({
         </CardHeader>
 
         {showObjectiveDetails && (
-          <CardContent className="p-6 divide-y divide-gray-100">
-            {objectiveQuestions.map((q, idx) => {
-              const studentAnswerStr = typeof q.studentAnswer === 'object' && q.studentAnswer !== null
-                ? JSON.stringify(q.studentAnswer)
-                : String(q.studentAnswer ?? 'None (Unanswered)');
+          <CardContent className="p-6 space-y-6">
+            {report?.sectionSummaries && report.sectionSummaries.filter(s => !s.isPractical).length > 0 ? (
+              report.sectionSummaries
+                .filter(s => !s.isPractical)
+                .map((sec) => {
+                  const secExam = exam.sections?.find(s => s.id === sec.sectionId);
+                  const secQuestions = objectiveQuestions.filter(q =>
+                    secExam?.questionIds.includes(q.questionId)
+                  );
 
-              const correctAnswerStr = typeof q.correctAnswer === 'object' && q.correctAnswer !== null
-                ? JSON.stringify(q.correctAnswer)
-                : String(q.correctAnswer);
+                  return (
+                    <div key={sec.sectionId} className="border border-gray-200 rounded-xl overflow-hidden bg-white shadow-2xs">
+                      {/* Section Sub-header */}
+                      <div className="bg-gray-50/90 px-4 py-3 border-b border-gray-200 flex items-center justify-between">
+                        <div>
+                          <div className="font-bold text-gray-900 text-xs flex items-center gap-2">
+                            <BookOpen className="w-3.5 h-3.5 text-[#005075]" />
+                            <span>{sec.title}</span>
+                          </div>
+                          <div className="text-[11px] text-gray-500 mt-0.5">
+                            {secQuestions.length} Questions &bull; {sec.marksObtained} / {sec.marksAvailable} pts awarded
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-gray-500">
+                            Accuracy: <strong className="text-gray-800">{sec.percentage}%</strong>
+                          </span>
+                          <Badge variant={sec.percentage >= 80 ? 'success' : sec.percentage >= 50 ? 'default' : 'warning'}>
+                            {sec.correctCount} / {sec.totalQuestions} Correct
+                          </Badge>
+                        </div>
+                      </div>
 
-              return (
-                <div key={q.questionId} className="py-4 first:pt-0 last:pb-0 space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-gray-900">
-                      Q{idx + 1}. [{q.domain.toUpperCase()}] {q.topic} &mdash; {q.concept}
-                    </span>
-                    <Badge variant={q.isCorrect ? 'success' : q.isPartiallyCorrect ? 'warning' : 'error'}>
-                      {q.marksAwarded} / {q.marksAvailable} pts
-                    </Badge>
-                  </div>
+                      {/* Question Items in Section */}
+                      <div className="p-4 divide-y divide-gray-100 space-y-3">
+                        {secQuestions.map((q, qIdx) => {
+                          const studentAnswerStr = typeof q.studentAnswer === 'object' && q.studentAnswer !== null
+                            ? JSON.stringify(q.studentAnswer)
+                            : String(q.studentAnswer ?? 'None (Unanswered)');
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 bg-gray-50 p-2.5 rounded-lg border border-gray-200">
-                    <div>
-                      <span className="text-[11px] font-semibold text-gray-500 block">Candidate Answer:</span>
-                      <span className={q.isCorrect ? 'text-green-700 font-mono font-medium' : 'text-red-700 font-mono font-medium'}>
-                        {studentAnswerStr}
-                      </span>
+                          const correctAnswerStr = typeof q.correctAnswer === 'object' && q.correctAnswer !== null
+                            ? JSON.stringify(q.correctAnswer)
+                            : String(q.correctAnswer);
+
+                          return (
+                            <div key={q.questionId} className="pt-3 first:pt-0 space-y-2 text-xs">
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold text-gray-900">
+                                  Item #{qIdx + 1}: [{q.domain.toUpperCase()}] {q.topic} &mdash; {q.concept}
+                                  <span className="text-gray-400 font-mono text-[10px] ml-2 font-normal">({q.questionId})</span>
+                                </span>
+                                <Badge variant={q.isCorrect ? 'success' : q.isPartiallyCorrect ? 'warning' : 'error'}>
+                                  {q.marksAwarded} / {q.marksAvailable} pts
+                                </Badge>
+                              </div>
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 bg-gray-50 p-2.5 rounded-lg border border-gray-200">
+                                <div>
+                                  <span className="text-[11px] font-semibold text-gray-500 block">Candidate Answer:</span>
+                                  <span className={q.isCorrect ? 'text-emerald-700 font-mono font-medium' : 'text-red-700 font-mono font-medium'}>
+                                    {studentAnswerStr}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-[11px] font-semibold text-gray-500 block">Canonical Expected:</span>
+                                  <span className="text-gray-900 font-mono font-medium">
+                                    {correctAnswerStr}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="text-[11px] text-gray-600 bg-gray-50/80 p-2.5 rounded border border-gray-200">
+                                <strong className="text-gray-700 block mb-1">Curriculum Rule &amp; Explanation:</strong>
+                                <QuestionContent statement={q.explanation} className="text-xs text-gray-700" />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div>
-                      <span className="text-[11px] font-semibold text-gray-500 block">Expected Answer:</span>
-                      <span className="text-gray-900 font-mono font-medium">
-                        {correctAnswerStr}
+                  );
+                })
+            ) : (
+              objectiveQuestions.map((q, idx) => {
+                const studentAnswerStr = typeof q.studentAnswer === 'object' && q.studentAnswer !== null
+                  ? JSON.stringify(q.studentAnswer)
+                  : String(q.studentAnswer ?? 'None (Unanswered)');
+
+                const correctAnswerStr = typeof q.correctAnswer === 'object' && q.correctAnswer !== null
+                  ? JSON.stringify(q.correctAnswer)
+                  : String(q.correctAnswer);
+
+                return (
+                  <div key={q.questionId} className="py-4 first:pt-0 last:pb-0 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-gray-900">
+                        Q{idx + 1}. [{q.domain.toUpperCase()}] {q.topic} &mdash; {q.concept}
                       </span>
+                      <Badge variant={q.isCorrect ? 'success' : q.isPartiallyCorrect ? 'warning' : 'error'}>
+                        {q.marksAwarded} / {q.marksAvailable} pts
+                      </Badge>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 bg-gray-50 p-2.5 rounded-lg border border-gray-200">
+                      <div>
+                        <span className="text-[11px] font-semibold text-gray-500 block">Candidate Answer:</span>
+                        <span className={q.isCorrect ? 'text-green-700 font-mono font-medium' : 'text-red-700 font-mono font-medium'}>
+                          {studentAnswerStr}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] font-semibold text-gray-500 block">Expected Answer:</span>
+                        <span className="text-gray-900 font-mono font-medium">
+                          {correctAnswerStr}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="text-[11px] text-gray-600 bg-gray-50/80 p-2.5 rounded border border-gray-200">
+                      <strong className="text-gray-700 block mb-1">Curriculum Rule &amp; Explanation:</strong>
+                      <QuestionContent statement={q.explanation} className="text-xs text-gray-700" />
                     </div>
                   </div>
-
-                  <div className="text-[11px] text-gray-600 bg-gray-50/80 p-2.5 rounded border border-gray-200">
-                    <strong className="text-gray-700 block mb-1">Curriculum Rule &amp; Explanation:</strong>
-                    <QuestionContent statement={q.explanation} className="text-xs text-gray-700" />
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </CardContent>
         )}
       </Card>

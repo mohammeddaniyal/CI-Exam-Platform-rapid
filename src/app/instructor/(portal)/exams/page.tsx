@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Exam } from '@/types/exam';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
@@ -9,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { PlusCircle, Clock, Award, CheckCircle, Copy, ExternalLink, Globe } from 'lucide-react';
 
 export default function InstructorExamsPage() {
+  const router = useRouter();
   const [exams, setExams] = useState<Exam[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -16,6 +18,10 @@ export default function InstructorExamsPage() {
   const fetchExams = async () => {
     try {
       const res = await fetch('/api/exams');
+      if (res.status === 401) {
+        router.push('/instructor/login?next=%2Finstructor%2Fexams');
+        return;
+      }
       const data = await res.json();
       if (data.exams) {
         setExams(data.exams);
@@ -38,6 +44,10 @@ export default function InstructorExamsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'publish' }),
       });
+      if (res.status === 401) {
+        router.push('/instructor/login?next=%2Finstructor%2Fexams');
+        return;
+      }
       if (res.ok) {
         fetchExams();
       }
@@ -64,7 +74,7 @@ export default function InstructorExamsPage() {
           </p>
         </div>
         <Link href="/instructor/exams/new">
-          <Button className="gap-2">
+          <Button className="gap-2 bg-[#FF5800] hover:bg-[#e04d00] text-white">
             <PlusCircle className="w-4 h-4" /> New Examination
           </Button>
         </Link>
@@ -142,14 +152,14 @@ export default function InstructorExamsPage() {
               </div>
 
               {exam.status === 'published' && (
-                <div className="flex items-center gap-2 p-2.5 rounded-lg border border-blue-100 bg-blue-50/50 text-xs">
-                  <span className="text-blue-900 font-mono truncate flex-1">
+                <div className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs">
+                  <span className="text-[#05192F] font-mono truncate flex-1">
                     {typeof window !== 'undefined' ? `${window.location.origin}/exam/${exam.id}` : `/exam/${exam.id}`}
                   </span>
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-7 px-2 text-xs text-blue-700 hover:bg-blue-100"
+                    className="h-7 px-2 text-xs text-[#005075] hover:bg-slate-200"
                     onClick={() => copyShareLink(exam.id)}
                   >
                     {copiedId === exam.id ? (

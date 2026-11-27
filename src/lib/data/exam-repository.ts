@@ -11,6 +11,18 @@ import {
   getAllQuestionIds
 } from '@/types/exam';
 import { SAMPLE_QUESTIONS } from '@/data/sample-questions';
+import {
+  ACTIVE_EXAM_DURATION_MINUTES,
+  ACTIVE_EXAM_QUESTION_IDS,
+  ACTIVE_EXAM_QUESTION_SET,
+  ACTIVE_EXAM_SECTIONS,
+  ACTIVE_EXAM_TOTAL_MARKS,
+  REPLACED_LEGACY_PRACTICAL_ITEMS,
+  UNUSED_BANK_QUESTION_SET,
+  UNUSED_QUESTION_BANK_ITEMS,
+  getQuestionBankUsageStatus,
+  summarizeExamBlueprint,
+} from '@/data/exam-blueprint';
 import { evaluateSubmission } from '@/lib/evaluation/evaluator';
 import {
   generateStudentReference,
@@ -136,177 +148,61 @@ function seedData() {
     }
   }
 
-  // Pre-seed default comprehensive examination if none exists or if outdated (< 54 questions)
+  // Pre-seed or upgrade default comprehensive examination to match the active 60-minute blueprint
   const sampleExamId = 'exam-html-css-foundations';
   const existingDefaultExam = examsStore.get(sampleExamId);
-  const existingDefaultQCount = existingDefaultExam?.sections?.reduce((sum, s) => sum + s.questionIds.length, 0) ?? 0;
+  const existingActiveQIds = existingDefaultExam?.sections?.flatMap(s => s.questionIds) ?? [];
+  const hasMismatchedSelection =
+    existingActiveQIds.length !== ACTIVE_EXAM_QUESTION_IDS.length ||
+    existingActiveQIds.some((id, idx) => id !== ACTIVE_EXAM_QUESTION_IDS[idx]);
 
-  if (!existingDefaultExam || existingDefaultQCount < 54 || !existingDefaultExam.sections?.[0]?.marks) {
-    
-    // Group all 54 approved questions into the 7 authoritative dynamic sections
-    const sec1Questions = [
-      'HTML-D00-S08-001',
-      'HTML-D00-S13-001',
-      'HTML-D01-S02-001',
-      'HTML-D01-S08-001',
-      'HTML-D01-S10-001',
-      'HTML-D02-S01-001',
-      'HTML-D02-S03-001',
-      'HTML-D02-S05-001'
-    ].filter(id => questionsStore.has(id));
-
-    const sec2Questions = [
-      'HTML-D03-S01-001',
-      'HTML-D03-S07-001',
-      'HTML-D03-S08-001',
-      'HTML-D04-S02-001',
-      'HTML-D04-S04-001',
-      'HTML-D04-S05-001',
-      'HTML-D04-S06-001',
-      'HTML-D04-S09-001'
-    ].filter(id => questionsStore.has(id));
-
-    const sec3Questions = [
-      'CSS-D05-S01-001',
-      'CSS-D05-S02-001',
-      'CSS-D05-S03-001',
-      'CSS-D05-S04-001',
-      'CSS-D05-S04-002',
-      'CSS-D05-R01-001',
-      'CSS-D05-R05-001'
-    ].filter(id => questionsStore.has(id));
-
-    const sec4Questions = [
-      'CSS-D06-S01-001',
-      'CSS-D06-S03-001',
-      'CSS-D06-S05-001',
-      'CSS-D06-S03-002',
-      'CSS-D06-S02-001',
-      'CSS-D07-S04-001',
-      'CSS-D07-S05-001',
-      'CSS-D07-S06-001'
-    ].filter(id => questionsStore.has(id));
-
-    const sec5Questions = [
-      'CSS-D08-S03-001',
-      'CSS-D08-S04-001',
-      'CSS-D08-S05-001',
-      'CSS-D08-S08-001',
-      'CSS-D09-S02-001',
-      'CSS-D09-S04-001',
-      'CSS-D09-S04-002',
-      'CSS-D09-S05-001',
-      'CSS-D12-S01-001',
-      'CSS-D12-S04-001'
-    ].filter(id => questionsStore.has(id));
-
-    const sec6Questions = [
-      'CSS-D10-S01-001',
-      'CSS-D10-S02-001',
-      'CSS-D10-S04-001',
-      'CSS-D10-S05-001',
-      'CSS-D11-S00-001',
-      'CSS-D11-S04-001',
-      'CSS-D13-S02-001',
-      'CSS-D14-S02-001',
-      'CSS-D15-S01-001',
-      'CSS-D15-S02-001'
-    ].filter(id => questionsStore.has(id));
-
-    const sec7Questions = [
-      'HTML-D04-S01-001',
-      'CSS-D12-S02-001',
-      'CSS-D09-S01-001'
-    ].filter(id => questionsStore.has(id));
-
-    const sections: ExamSection[] = [
-      {
-        id: 'sec-1',
-        title: 'Section 1: HTML Fundamentals',
-        description: 'Doctype declarations, heading hierarchies, document structure, and basic media elements.',
-        instructions: 'Answer all single-choice and multi-select questions. You may navigate freely.',
-        questionIds: sec1Questions,
-        order: 1
-      },
-      {
-        id: 'sec-2',
-        title: 'Section 2: HTML Semantics & Forms',
-        description: 'Semantic landmarks, form inputs, label binding, and submit mechanics.',
-        instructions: 'Inspect the code snippets and identify binding and semantic roles.',
-        questionIds: sec2Questions,
-        order: 2
-      },
-      {
-        id: 'sec-3',
-        title: 'Section 3: CSS Foundations & Selectors',
-        description: 'CSS syntax, external stylesheets, class vs ID selectors, and basic properties.',
-        instructions: 'Choose the most accurate selector rules.',
-        questionIds: sec3Questions,
-        order: 3
-      },
-      {
-        id: 'sec-4',
-        title: 'Section 4: Box Model & Display Mechanics',
-        description: 'Border-radius, padding vs margin, and block vs inline flow mechanics.',
-        instructions: 'Analyze visual outcomes and box calculations.',
-        questionIds: sec4Questions,
-        order: 4
-      },
-      {
-        id: 'sec-5',
-        title: 'Section 5: CSS Layout Systems (Flex & Grid)',
-        description: 'Flexbox axes, alignment properties, and inheritance.',
-        instructions: 'Determine main vs cross axis behavior and computed styles.',
-        questionIds: sec5Questions,
-        order: 5
-      },
-      {
-        id: 'sec-6',
-        title: 'Section 6: Positioning, Pseudo-Classes & Modern Features',
-        description: 'Positioning offsets, focus outlines, and CSS custom properties.',
-        instructions: 'Evaluate syntax rules and browser rendering behavior.',
-        questionIds: sec6Questions,
-        order: 6
-      },
-      {
-        id: 'sec-7',
-        title: 'Section 7: Practical Coding Challenges',
-        description: 'Interactive HTML/CSS implementation challenges.',
-        instructions: 'Write clean semantic HTML and CSS. Use the live sandboxed preview to verify your work before submission.',
-        questionIds: sec7Questions,
-        order: 7
-      }
-    ];
-
-    // Populate section marks
-    sections.forEach(s => {
-      s.marks = s.questionIds.reduce((sum, qId) => {
+  if (
+    !existingDefaultExam ||
+    hasMismatchedSelection ||
+    existingDefaultExam.durationMinutes !== ACTIVE_EXAM_DURATION_MINUTES ||
+    existingDefaultExam.totalMarks !== ACTIVE_EXAM_TOTAL_MARKS ||
+    !existingDefaultExam.sections?.[0]?.marks
+  ) {
+    // Derive active sections directly from the authoritative 60-minute examination blueprint
+    const sections: ExamSection[] = ACTIVE_EXAM_SECTIONS.map(spec => {
+      const questionIds = spec.questionIds.filter(id => questionsStore.has(id));
+      const marks = questionIds.reduce((sum, qId) => {
         const q = questionsStore.get(qId);
         return sum + (q ? q.marks : 0);
       }, 0);
+      return {
+        id: spec.id,
+        title: spec.title,
+        description: spec.description,
+        instructions: spec.instructions,
+        questionIds,
+        order: spec.order,
+        marks,
+      };
     });
 
-    const allApprovedQIds = sections.flatMap(s => s.questionIds);
-    const totalMarks = allApprovedQIds.reduce((sum, qId) => {
+    const allActiveQIds = sections.flatMap(s => s.questionIds);
+    const totalMarks = allActiveQIds.reduce((sum, qId) => {
       const q = questionsStore.get(qId);
       return sum + (q ? q.marks : 0);
     }, 0);
 
+    const nowIso = new Date().toISOString();
     const defaultExam: Exam = {
       id: sampleExamId,
       title: 'Code Impact — Frontend Development Assessment (Test)',
-      description: 'Comprehensive assessment across 7 dynamically managed sections: HTML fundamentals, semantics, forms, CSS box model, cascade, flexbox, grid, and practical coding challenges.',
+      description: 'Complete 60-minute, 100-mark assessment across 7 sections: 30 objective questions (70 marks, ~35 minutes) plus 5 beginner concept-based practical coding challenges (30 marks, ~25 minutes).',
       instructions: 'Answer all questions carefully. You may navigate between questions and sections in any order. For practical challenges, use the dual code editors and live preview. Ensure you finalize before the timer expires.',
-      durationMinutes: 110,
+      durationMinutes: ACTIVE_EXAM_DURATION_MINUTES,
       passingPercentage: 60,
       allowPartialCredit: false,
       status: 'published',
       sections,
-      questionIds: allApprovedQIds,
+      questionIds: allActiveQIds,
       totalMarks,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      publishedAt: new Date().toISOString()
+      createdAt: existingDefaultExam?.createdAt ?? nowIso,
+      updatedAt: nowIso,
+      publishedAt: existingDefaultExam?.publishedAt ?? nowIso,
     };
 
     examsStore.set(sampleExamId, defaultExam);
@@ -338,6 +234,32 @@ export const ExamRepository = {
   getApprovedQuestions(): Question[] {
     seedData();
     return Array.from(questionsStore.values()).filter(q => q.status === 'approved');
+  },
+
+  getActiveExamQuestions(): Question[] {
+    seedData();
+    return Array.from(questionsStore.values()).filter(q => ACTIVE_EXAM_QUESTION_SET.has(q.id));
+  },
+
+  getUnusedBankQuestions(): Question[] {
+    seedData();
+    return Array.from(questionsStore.values()).filter(q => UNUSED_BANK_QUESTION_SET.has(q.id));
+  },
+
+  getQuestionSelectionSummary() {
+    seedData();
+    const allQuestions = Array.from(questionsStore.values());
+    return {
+      ...summarizeExamBlueprint(allQuestions),
+      itemsByStatus: allQuestions.map(q => ({
+        id: q.id,
+        type: q.type,
+        marks: q.marks,
+        usageStatus: getQuestionBankUsageStatus(q.id),
+      })),
+      unusedBankMetadata: UNUSED_QUESTION_BANK_ITEMS,
+      replacedPracticalMetadata: REPLACED_LEGACY_PRACTICAL_ITEMS,
+    };
   },
 
   getQuestionById(id: string): Question | undefined {
@@ -499,6 +421,8 @@ export const ExamRepository = {
         matchingPairs: q.matchingPairs?.map(m => ({ id: m.id, left: m.left, right: m.right })),
         orderingItems: sanitizedOrdering,
         starterCode: q.starterCode,
+        starterHtml: q.starterHtml,
+        starterCss: q.starterCss,
         practicalCriteria: q.practicalCriteria?.map(c => ({ id: c.id, description: c.description, marks: c.marks }))
       });
     }

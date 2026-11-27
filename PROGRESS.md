@@ -15,7 +15,11 @@ This document records the chronological development history, completed engineeri
 | **Architecture Redesign (R1–R6)** | 7-section dynamic exam model, 54 curriculum questions, `ordering` question type | ✅ **COMPLETED** |
 | **UI/UX Master Audit & Repair** | Custom XSS-safe code renderer, option backticks cleanup, pagination overflow guards | ✅ **COMPLETED** |
 | **Lifecycle & Security Refactor** | Anonymous cryptographic credentials, scrypt hashing, Result Access Portal, Supabase DDL | ✅ **COMPLETED** |
-| **Testing Dataset & Seeding Tooling** | Idempotent database reset & seed scripts with 10 realistic Indian student attempts (Scenarios A–D) | ✅ **COMPLETED** |
+| **Testing Dataset & Seeding Tooling** | Idempotent database reset & seed scripts updated to 3 intentional scenarios (A–C) | ✅ **COMPLETED** |
+| **60-Minute Objective Reduction** | Reduced active objective exam to 30 Qs (~35 min) with 21 bank items kept reusable | ✅ **COMPLETED** |
+| **Five Practical Challenges Redesign** | Designed & implemented 5 beginner practicals (30m, 25m) + reconciled objective to 70m (100 marks total) | ✅ **COMPLETED** |
+| **Supabase Initial Client Setup** | Installed `@supabase/supabase-js` & `@supabase/ssr`, added `src/utils/supabase/` helpers, `GET /api/health/supabase`, and `.env.example` placeholders | ✅ **COMPLETED** |
+| **Preview Fix, Instructor Auth & Seed Cleanup** | Synchronous sandboxed HTML/CSS live preview, server-verified `ci_instructor_auth`, and 3-scenario seed replacement | ✅ **COMPLETED** |
 | **Priority 4** | Advanced Cohort Analytics (Item difficulty index, discrimination index) | ⏳ Backlog |
 | **Priority 5** | Cloud Database Migration to Live Supabase Instance (When deploying to Vercel) | Planned |
 
@@ -90,27 +94,75 @@ This document records the chronological development history, completed engineeri
   - Strict Row-Level Security (RLS) policies completely isolating access credentials from public anon key.
   - `.env.example` documenting Supabase credentials and security secrets.
 
-### Testing Dataset & Seeding Tooling ✅
-- **Safe Reset Script (`npm run db:reset:test`):** Creates timestamped archives in `.data/backup/` before clearing test attempts.
-- **Repeatable Seed Script (`npm run db:seed:test`):** Generates 10 realistic Indian student attempts across 4 grading scenarios:
-  - Scenario A: Aarav Sharma, Aditi Verma, Rahul Patel (Awaiting practical evaluation).
-  - Scenario B: Priya Singh, Arjun Mehta (Partially graded drafts).
-  - Scenario C: Sneha Gupta, Rohan Jain (Finalized, unpublished).
-  - Scenario D: Ananya Mishra (98% Pass), Karan Yadav (76% Pass), Neha Tiwari (44% Needs Revision) (Published results).
-- **Automated Workflow Verification (`scripts/verify-testing-workflow.ts`):** 15-step integration test validating rubric draft saving, reload persistence, publishing gates, candidate verification, and PDF generation.
+### Master Evaluation, Reporting, Brand Identity & UI/UX Refinement ✅
+- **Comprehensive Audit:** Traced evaluation pipeline end-to-end, audited question types, examined PDF generation, analyzed official logo (`logo.png`), and authored `docs/EVALUATION-REPORTING-AUDIT.md`.
+- **Section-Wise Counting Repair:** Resolved the root cause where objective sections lacked granular attempt/accuracy counts. Updated `SubmissionEvaluationReport` and `evaluateSubmission` in `evaluator.ts` to compute full section breakdown metrics (`totalQuestions`, `attemptedCount`, `unansweredCount`, `correctCount`, `incorrectCount`, `marksAwarded`, `marksAvailable`, `percentage`, `isPractical`).
+- **Instructor Code Review Suite:** Created `CodeReviewViewer` component (`src/components/content/code-review-viewer.tsx`) with syntax highlighting, line numbers, word-wrap toggle, copy button, and non-destructive code formatting. Fixed single-line unreadable code display.
+- **Brand Identity Integration:**
+  - Standardized official palette: `#05192F` (Prussian Navy), `#FF5800` (Electric Impact Orange), `#005075` (Oceanic Steel).
+  - Placed authentic logo asset in `public/brand/logo.png` and `public/favicon.png`.
+  - Updated `tailwind.config.ts`, `globals.css`, and core UI components (`Button`, `Badge`, `Card`, `Logo`).
+- **PDF Report Generation Upgrades:**
+  - Embedded official Code Impact logo via base64 data URI in both Student Report and Instructor Audit Sheet.
+  - Separated student report into Part A (Objective Sections breakdown) and Part B (Practical Implementation).
+  - Included diagnostic insights, syllabus revision recommendations mapped to `notes/`, and concise practical feedback.
+  - Upgraded Instructor Audit Sheet with section audit summary and complete question-by-question scoring.
+- **End-to-End Verification:**
+  - 68/68 unit, integration, and lifecycle tests passed (`npm test`).
+  - 0 TypeScript errors (`npm run typecheck`).
+  - Production build compiled cleanly across all 17 routes (`npm run build`).
+
+### 60-Minute Objective Examination Reduction & Blueprint Restructuring ✅
+- **Full Curriculum & Item Audit:** Audited every existing objective question in `src/data/sample-questions.ts` against all 18 files in `notes/` for curriculum validity, repetition, ambiguity, beginner timing, and answer-leak risks.
+- **Blueprint Partition (`src/data/exam-blueprint.ts`):**
+  - Restructured `exam-html-css-foundations` duration from `110` minutes to **`60` minutes** (`35` minutes objective + `25` minutes reserved for upcoming 5 practical coding challenges).
+  - Selected **30 high-value objective questions** (`56` marks total; `[5, 4, 4, 5, 6, 6]` across Sections 1–6; `[8, 9, 8, 10, 11, 10]` marks; `1,885s` / `31.42 min` realistic active solving time + buffer = `35.0 min`).
+  - Preserved all **21 excluded objective questions** in `SAMPLE_QUESTIONS` as `status: 'approved'` reusable bank items tracked via `UNUSED_QUESTION_BANK_ITEMS` and exposed via `ExamRepository.getActiveExamQuestions()`, `getUnusedBankQuestions()`, and `getQuestionSelectionSummary()`.
+  - Left existing 3 Section 7 practical coding challenges completely unmodified (15 marks transitional total = 71 marks alongside 56 objective marks) ahead of the separate 5-challenge practical redesign.
+- **Starter Hint Leak Fixes & Dynamic Audit Labels:** Fixed 4 unused `code-completion` `starterCode` fields (`HTML-D02-S01-001`, `CSS-D05-S04-001`, `CSS-D06-S02-001`, `CSS-D09-S02-001`) that previously exposed `correctAnswer`, and replaced the hardcoded `'All 54 Items'` PDF audit label in `src/lib/pdf/report-generator.ts` with the dynamic question count.
+- **Verification Test Suite:** Added `tests/exam-blueprint.test.ts` (8 tests) verifying active vs. unused bank partitions, untouched Section 7 practicals, 60-minute duration, ~35-minute objective pacing, zero answer leaks, and deterministic evaluation.
+
+### Five Beginner Practical Coding Challenges Redesign & 100-Mark Reconciliation ✅
+- **Curriculum & Legacy Practical Audit:** Audited all 18 `notes/` files and the 3 legacy practical challenges. Identified that the 30 reduced objective questions carried 56 marks (`56 + 15 legacy = 71 total`) and that legacy `CSS-D09-S01-001` (complete navbar) and `HTML-D04-S01-001` (multi-field form from scratch) exceeded introductory beginner scope, while `take/page.tsx` copied CSS `starterCode` into the HTML editor tab.
+- **100-Mark Scale Reconciliation (`70 Objective + 30 Practical`):** Per confirmed user allocation, adjusted 14 selected objective items by `+1` mark each (`56 -> 70` marks across Sections 1–6: `[10, 11, 10, 13, 13, 13]`) without modifying any objective statements or answer keys, and allocated `30` marks across 5 new concept-based practical challenges.
+- **Five Beginner Concept-Based Challenges (30 Marks | 25 Minutes):**
+  1. `HTML-D02-S04-001` (**5 Marks, 4 min**): Course Resource Links List (`<ul>`, `<li>`, `<a href>`).
+  2. `HTML-D04-S02-002` (**6 Marks, 5 min**): Accessible Newsletter Email Field (`<label for>`, `<input id type="email" placeholder required>`, `<button type="submit">`).
+  3. `CSS-D06-S03-003` (**6 Marks, 5 min**): Notice Card Box Model (`padding`, `border`, `border-radius`, `margin`).
+  4. `CSS-D09-S04-003` (**6 Marks, 5 min**): Centering Buttons with Flexbox (`display: flex`, `justify-content: center`, `align-items: center`, `gap`).
+  5. `CSS-D12-S02-002` (**7 Marks, 6 min**): Two-Column Grid Layout (`display: grid`, `grid-template-columns: 2fr 1fr`, `gap`).
+- **Dual Starter Scaffolding & Evaluation Integrity:** Added `starterHtml` / `starterCss` support in `Question`, `SanitizedQuestion`, `ExamRepository.getStudentExamPayload()`, and `take/page.tsx`; refined `evaluator.ts` so unattempted practical challenges stay pending manual review without being treated as finalized zero and remain distinguishable (`unansweredCount` vs. `incorrectCount`).
+- **Seed & Verification Tooling Updated:** Updated `scripts/seed-test-db.ts`, `scripts/verify-testing-workflow.ts`, and `tests/exam-blueprint.test.ts` (9 passing blueprint/evaluation tests).
+
+### Supabase Initial Client Setup & Connection Verification ✅
+- **Dependencies:** Installed `@supabase/supabase-js` and `@supabase/ssr`.
+- **Environment & Security:** Preserved `.env.local` (Git-ignored via `.env*.local`), updated `.env.example` with `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` placeholders without requiring secret/service-role keys at this stage.
+- **SSR Helpers (`src/utils/supabase/`):** Added `config.ts`, `client.ts` (`createBrowserClient`), `server.ts` (`createServerClient` using Next.js 15 async `cookies()` `getAll`/`setAll`), and `health.ts`.
+- **Middleware Preservation:** Kept `src/middleware.ts` dedicated exclusively to instructor access-key authentication; did not introduce Supabase Auth or session-refresh middleware.
+- **Connection Verification (`GET /api/health/supabase`):** Implemented safe 4-stage verification distinguishing configuration detection, client initialization, live service reachability, and table query execution; added 12 passing unit tests in `tests/supabase-setup.test.ts` and verified live service connectivity (`service_reachable_no_tables` without creating tables).
+
+### Live Preview Fix, Instructor Access Key Protection & 3-Scenario Seed Cleanup ✅
+- **Root-Cause Preview Diagnosis & Fix:** Reproduced the blank `about:srcdoc` iframe bug on Q31 (`HTML-D02-S04-001`) via headless Brave CDP, traced it to deferred `useEffect` setting `previewSrc` after an empty `srcdoc=""` initial iframe mount plus string-equal Refresh bailout and un-debounced keystroke saves. Built shared `src/lib/preview/build-preview-document.ts` + `src/components/exam/live-code-preview.tsx` (`sandbox="allow-scripts"`) used by both `/exam/[id]/take` and `/instructor/submissions/[id]`. Verified HTML-only, CSS-only, combined HTML+CSS, sibling tab preservation, `</style>` escaping, link click interception, non-crashing syntax warnings, and explicit Refresh Preview remounting.
+- **Server-Verified Instructor Portal Auth:** Added `src/lib/security/instructor-auth.ts`, `POST/GET/DELETE /api/instructor/auth`, `src/app/instructor/login/page.tsx`, `src/components/instructor/sign-out-button.tsx`, `src/middleware.ts`, and `(portal)/layout.tsx` using constant-time SHA-256 key verification, key-epoch HMAC-SHA256 `HttpOnly` cookies, and IP brute-force rate limiting (`429`). Protected all `/instructor/**` routes and instructor API endpoints (`401`), scoped `GET /api/submissions/[id]` against answer/score leaks, failed closed (`503`) in production when unset, and updated `.env.example`.
+- **Clean 3-Scenario Development Dataset:** Refactored `src/lib/testing/dev-scenarios.ts`, `scripts/seed-test-db.ts`, and `scripts/verify-testing-workflow.ts` to replace polluted fixtures with strictly 3 intentional test cases (Scenario A Completed Student `91/100`, Scenario B Pending Practical Evaluation `Auto 41/70` with 5 unanswered objective items, and Scenario C Mixed Performance `55/100` partial practicals).
 
 ---
 
 ## 3. Automated Test Verification Results
 
-All 68 unit, integration, and lifecycle tests pass:
+All 103 unit, integration, security, and lifecycle tests pass:
 - `tests/question-engine.test.ts`: **31 passed**
 - `tests/credentials.test.ts`: **16 passed**
+- `tests/supabase-setup.test.ts`: **12 passed**
+- `tests/exam-blueprint.test.ts`: **9 passed**
 - `tests/question-content.test.ts`: **8 passed**
+- `tests/preview.test.ts`: **7 passed**
 - `tests/evaluation-reporting.test.ts`: **6 passed**
+- `tests/instructor-auth.test.ts`: **5 passed**
 - `tests/exam-workflow.test.ts`: **5 passed**
+- `tests/seed-scenarios.test.ts`: **2 passed**
 - `tests/submission-flow.test.ts`: **1 passed**
 - `tests/lifecycle.test.ts`: **1 passed** (End-to-End full lifecycle)
-- **Total: 68 passed (0 failures across 7 test suites)**
+- **Total: 103 passed (0 failures across 12 test suites)**
 - **TypeScript Typecheck:** 0 errors (`tsc --noEmit`)
-- **Next.js Production Build:** 17/17 routes compiled cleanly
+- **Next.js Production Build:** 21 routes + Middleware compiled cleanly

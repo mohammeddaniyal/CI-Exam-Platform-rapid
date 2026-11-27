@@ -15,8 +15,9 @@ The **Code Impact Exam** platform implements an environment-aware dual-tier pers
    - Used by default during local development, CLI scripts, and automated CI tests.
 
 2. **Production Cloud Tier (Supabase PostgreSQL):**
-   - Hosted PostgreSQL database with Row-Level Security (RLS) enabled.
-   - Declarative migration script: `supabase/migrations/20261124000001_initial_schema.sql`.
+   - Initial SSR client infrastructure (`src/utils/supabase/config.ts`, `client.ts`, `server.ts`, `health.ts`) and read-only health verification endpoint (`GET /api/health/supabase`) are configured using `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+   - Hosted PostgreSQL database with Row-Level Security (RLS) enabled (pending schema migration approval).
+   - Declarative migration script prepared at `supabase/migrations/20261124000001_initial_schema.sql`.
    - Cryptographic extensions (`pgcrypto`, `uuid-ossp`).
    - Foreign keys, collision-resistant unique indexes, and audit logs.
 

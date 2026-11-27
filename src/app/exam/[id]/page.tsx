@@ -205,7 +205,7 @@ export default function StudentExamLandingPage({
       <header className="border-b border-gray-200 bg-white py-4 px-6">
         <div className="max-w-4xl mx-auto flex items-center justify-between">
           <CodeImpactLogo size="md" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200">
+          <span className="text-xs font-semibold uppercase tracking-wider text-[#FF5800] bg-orange-50 px-2.5 py-1 rounded-full border border-orange-200">
             Official Examination
           </span>
         </div>
@@ -217,10 +217,10 @@ export default function StudentExamLandingPage({
           /* ========================================================= */
           /* DEDICATED CREDENTIAL DISPLAY SCREEN                      */
           /* ========================================================= */
-          <Card className="border-blue-200 shadow-md overflow-hidden bg-white">
-            <CardHeader className="bg-gradient-to-r from-blue-900 to-indigo-900 text-white p-6 sm:p-8">
-              <div className="flex items-center gap-2.5 text-blue-200 text-xs font-bold uppercase tracking-wider">
-                <Lock className="w-4 h-4 text-amber-400" />
+          <Card className="border-gray-200 shadow-md overflow-hidden bg-white">
+            <CardHeader className="bg-gradient-to-r from-[#05192F] via-[#0a2744] to-[#05192F] text-white p-6 sm:p-8">
+              <div className="flex items-center gap-2.5 text-orange-200 text-xs font-bold uppercase tracking-wider">
+                <Lock className="w-4 h-4 text-[#FF5800]" />
                 Examination Attempt Initialized
               </div>
               <CardTitle className="text-2xl sm:text-3xl font-extrabold text-white mt-2">
@@ -277,25 +277,25 @@ export default function StudentExamLandingPage({
                 </div>
 
                 {/* 2. Private Access Code */}
-                <div className="p-4 rounded-xl border-2 border-blue-200 bg-blue-50/40 flex flex-col justify-between space-y-3">
+                <div className="p-4 rounded-xl border-2 border-[#005075]/30 bg-[#005075]/5 flex flex-col justify-between space-y-3">
                   <div>
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-blue-900">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#005075]">
                         Private Access Code
                       </span>
                       <Badge variant="warning" className="text-[10px] px-1.5 py-0">Secret</Badge>
                     </div>
-                    <div className="mt-1 font-mono text-xl font-extrabold text-blue-900 tracking-widest">
+                    <div className="mt-1 font-mono text-xl font-extrabold text-[#005075] tracking-widest">
                       {credentials.accessCode}
                     </div>
-                    <p className="text-[11px] text-blue-800/80 mt-1">
+                    <p className="text-[11px] text-[#005075]/80 mt-1">
                       Keep confidential. Authorizes access to your published result.
                     </p>
                   </div>
                   <Button
                     size="sm"
                     variant="outline"
-                    className="w-full gap-1.5 text-xs font-medium border-blue-300 text-blue-900 hover:bg-blue-100"
+                    className="w-full gap-1.5 text-xs font-medium border-[#005075]/30 text-[#005075] hover:bg-[#005075]/10"
                     onClick={() => handleCopy(credentials.accessCode, 'code')}
                   >
                     {copiedState === 'code' ? (
@@ -304,7 +304,7 @@ export default function StudentExamLandingPage({
                       </>
                     ) : (
                       <>
-                        <Key className="w-3.5 h-3.5 text-blue-600" /> Copy Access Code
+                        <Key className="w-3.5 h-3.5 text-[#005075]" /> Copy Access Code
                       </>
                     )}
                   </Button>
@@ -350,7 +350,7 @@ export default function StudentExamLandingPage({
               <div className="pt-2">
                 <Button
                   size="lg"
-                  className="w-full gap-2 text-base font-semibold"
+                  className="w-full gap-2 text-base font-semibold bg-[#FF5800] hover:bg-[#e04d00] text-white shadow-xs"
                   disabled={!hasConfirmedSave}
                   onClick={handleProceedToTake}
                 >
@@ -483,7 +483,7 @@ export default function StudentExamLandingPage({
                 />
 
                 <div className="pt-2">
-                  <Button type="submit" size="lg" className="w-full gap-2 text-base" isLoading={isStarting}>
+                  <Button type="submit" size="lg" className="w-full gap-2 text-base bg-[#FF5800] hover:bg-[#e04d00] text-white shadow-xs" isLoading={isStarting}>
                     Generate Credentials &amp; Begin <ArrowRight className="w-4 h-4" />
                   </Button>
                 </div>

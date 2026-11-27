@@ -184,7 +184,7 @@ export default function ExamResultPage({
               {/* Action Buttons */}
               <div className="pt-2 space-y-3">
                 <Link href="/check-result" className="block w-full">
-                  <Button className="w-full gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-sm">
+                  <Button className="w-full gap-2 bg-[#FF5800] hover:bg-[#e04d00] text-white font-medium shadow-sm">
                     Go to Result Access Portal <ArrowRight className="w-4 h-4" />
                   </Button>
                 </Link>
@@ -295,7 +295,7 @@ export default function ExamResultPage({
                             sec.percentage >= 80
                               ? 'bg-emerald-500'
                               : sec.percentage >= 50
-                              ? 'bg-blue-600'
+                              ? 'bg-[#005075]'
                               : 'bg-amber-500'
                           }`}
                           style={{ width: `${Math.min(100, Math.max(0, sec.percentage))}%` }}
@@ -326,7 +326,7 @@ export default function ExamResultPage({
                 download
                 className="block w-full"
               >
-                <Button className="w-full gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-sm">
+                <Button className="w-full gap-2 bg-[#FF5800] hover:bg-[#e04d00] text-white font-medium shadow-sm">
                   <Download className="w-4 h-4" /> Download Official PDF Report
                 </Button>
               </a>

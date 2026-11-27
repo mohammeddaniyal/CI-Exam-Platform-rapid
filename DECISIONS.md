@@ -157,3 +157,45 @@ This document is the permanent, authoritative record of architectural, technical
 - **Date:** November 24, 2026
 - **Decision:** Vitest automated test runs are kept in-memory (`if (process.env.VITEST) return;` in persistence handlers) so test fixtures never pollute `.data/exams.json` or `.data/submissions.json`.
 - **Rationale:** Running tests repeatedly previously appended throwaway test submissions and exams to the development storage, cluttering the instructor dashboard. Test isolation ensures clean data hygiene.
+
+---
+
+## Decision 022: 60-Minute Examination Blueprint & Non-Destructive Bank Partition
+- **Date:** November 25, 2026
+- **Decision:** Restructure the default examination (`exam-html-css-foundations`) from 110 minutes (51 objective + 3 practicals) to **60 minutes** (`35` minutes target for **30 selected objective questions**, plus `25` minutes reserved for **5 practical coding challenges**). Partition active exam selection from reusable bank items in `src/data/exam-blueprint.ts` rather than deleting or deprecating excluded questions in `src/data/sample-questions.ts`.
+- **Rationale:** Removing low-value, repetitive, or ambiguous objective items reduces cognitive fatigue and brings objective completion realistically to ~31.4 minutes active (~35 minutes paced), while keeping all items `status: 'approved'` preserves backward compatibility with existing question IDs and lets instructors reuse excluded bank items when composing custom exams in `/instructor/exams/new`.
+
+---
+
+## Decision 023: 70/30 100-Mark Allocation, Five Beginner Practical Challenges & Dual Starter Code
+- **Date:** November 25, 2026
+- **Decision:** Reconcile the examination to **exactly 100 marks** (`70` marks across the 30 objective questions + `30` marks across 5 concept-based beginner practical challenges in 25 minutes). Replace the 3 legacy practicals (`HTML-D04-S01-001`, `CSS-D09-S01-001`, `CSS-D12-S02-001`) in the active exam with 5 scoped concept challenges (`HTML-D02-S04-001`, `HTML-D04-S02-002`, `CSS-D06-S03-003`, `CSS-D09-S04-003`, `CSS-D12-S02-002`) carrying explicit `starterHtml` and `starterCss` tab initializers, while preserving the retired IDs in `SAMPLE_QUESTIONS` so existing regression tests remain green. Also refine `evaluator.ts` so unattempted practical challenges remain pending instructor review without auto-finalizing to zero and count distinctly under `unansweredCount`.
+- **Rationale:** Beginners taking their first frontend examination should demonstrate individual taught skills without building complete navbars, guessing hidden HTML structures, or seeing starter CSS placed inside the HTML editor tab. Keeping the `70/30` split prevents tiny 5-minute exercises from carrying inflated 9–10 mark weights.
+
+---
+
+## Decision 024: Synchronous Sandboxed Live Coding Preview Architecture
+- **Date:** November 26, 2026
+- **Decision:** Replace duplicated inline `srcdoc` preview assembly and deferred `useEffect` preview hydration with a single shared document builder (`src/lib/preview/build-preview-document.ts`) and component (`src/components/exam/live-code-preview.tsx`) rendered inside `iframe` with `sandbox="allow-scripts"` (no `allow-same-origin`). Derive practical code directly from canonical question starter code or saved submission answers during render so `srcDoc` never mounts empty (`""`), escape `</style>` closing tags in CSS, strip inline `<script>` / `on*` attributes from student HTML, surface syntax warnings without crashing, and force clean iframe remounts on Refresh Preview clicks.
+- **Rationale:** Mounting `<iframe srcdoc="">` followed immediately by an effect-driven attribute update left Chromium sandboxed preview frames stuck blank even when valid starter HTML (`<h2>Study Links</h2>`) was loaded, while string-equal refresh calls were skipped by React. Synchronous `srcDoc` derivation and explicit refresh keying make initial starter rendering, live HTML/CSS edits, tab switches, and instructor grading previews deterministic and isolated.
+
+---
+
+## Decision 025: Server-Verified Instructor Authentication with Key-Epoch Session Tokens
+- **Date:** November 26, 2026
+- **Decision:** Implement server-only Instructor Access Key verification (`INSTRUCTOR_ACCESS_KEY` via `/api/instructor/auth`) issuing signed, `HttpOnly`, `SameSite=Lax`, `Secure`-in-production session cookies (`ci_instructor_auth`). Enforce defense-in-depth across Next.js `src/middleware.ts`, Protected Server Component layout (`src/app/instructor/(portal)/layout.tsx`), and all instructor API route handlers, returning `401 Unauthorized` without a valid session and scoping `GET /api/submissions/[id]` so non-instructor callers never receive exam keys, explanations, rubrics, or pending marks. Bind every token payload to a keyed fingerprint (`kf`) of the configured key and fail closed (`503`) in production when `INSTRUCTOR_ACCESS_KEY` is unset.
+- **Rationale:** Prevents exposing any plaintext instructor secret in client JavaScript bundles, allows zero-downtime key rotation by immediately invalidating older cookies when `INSTRUCTOR_ACCESS_KEY` changes, and blocks brute-force guessing with IP-scoped rate limiting (`429`).
+
+---
+
+## Decision 026: Three-Scenario Development Seed Dataset
+- **Date:** November 26, 2026
+- **Decision:** Standardize `npm run db:seed:test` (`src/lib/testing/dev-scenarios.ts` + `scripts/seed-test-db.ts`) around three intentional test scenarios matching the 100-mark exam blueprint — Scenario A (Completed & Published), Scenario B (Pending Practical Evaluation with mixed/incorrect/unanswered objective items), and Scenario C (Mixed Performance with partial practical marks & Published) — while enforcing strict `NODE_ENV !== 'production'` guards so production builds or runtimes never auto-seed dummy records.
+- **Rationale:** Eliminates cluttered fixture accumulation in `.data/` while keeping every key workflow state verifiable cleanly in development and automated Vitest runs.
+
+---
+
+## Decision 024: Initial `@supabase/ssr` Client Setup Without Supabase Auth Middleware or Schema Migration
+- **Date:** November 26, 2026
+- **Decision:** Integrate `@supabase/supabase-js` and `@supabase/ssr` under `src/utils/supabase/` (`config.ts`, `client.ts`, `server.ts`, `health.ts`) using `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` only, expose a non-secret 4-stage health check at `GET /api/health/supabase`, and preserve `src/middleware.ts` solely for the custom instructor access-key authentication while keeping local `.data/` JSON persistence unchanged.
+- **Rationale:** Placing the Supabase helpers inside `src/utils/supabase/` aligns with the repository's `src/` layout and `@/*` TypeScript path alias. Deferring schema migrations and Supabase Auth keeps the existing anonymous student credential flow, instructor access-key auth, and local persistence intact while confirming real service connectivity.

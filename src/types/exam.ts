@@ -81,6 +81,8 @@ export interface SanitizedQuestion {
   matchingPairs?: Array<{ id: string; left: string; right: string }>;
   orderingItems?: Array<{ id: string; text: string }>; // Scrambled order, canonical sequence stripped!
   starterCode?: string;
+  starterHtml?: string;
+  starterCss?: string;
   practicalCriteria?: Array<{ id: string; description: string; marks: number }>;
 }
 

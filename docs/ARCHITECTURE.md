@@ -16,7 +16,7 @@
 │  │  │  React 19 Frontend           │    │  Server-Side API Routes     │  │  │
 │  │  │  - Tailwind CSS              │    │  - /api/exams               │  │  │
 │  │  │  - Lucide React Icons        │    │  - /api/submissions         │  │  │
-│  │  │  - Monaco Editor / Split-View│    │  - /api/results/verify      │  │  │
+│  │  │  - Native HTML & CSS Editors │    │  - /api/results/verify      │  │  │
 │  │  │  - Sandboxed Live Preview    │    │  - /api/reports (jsPDF)     │  │  │
 │  │  └──────────────────────────────┘    └─────────────────────────────┘  │  │
 │  └───────────────────────────────────────────────────────────────────────┘  │
@@ -39,10 +39,10 @@
 - **UI Library:** React 19.
 - **Language:** TypeScript 5 (Strict Mode).
 - **Styling:** Tailwind CSS with custom theme variables.
-- **Code Editor:** Monaco Editor for practical HTML/CSS assessments.
+- **Code Editor:** Lightweight native HTML/CSS editors paired with `LiveCodePreview` (`sandbox="allow-scripts"`).
 - **PDF Generation:** Server-side `jsPDF` for candidate performance reports and instructor audit logs.
-- **Cryptographic Security:** Node.js native `crypto` module (scrypt / Argon2id-compatible key derivation).
-- **Testing:** Vitest with test isolation guards.
+- **Cryptographic Security:** Node.js `crypto` (`scrypt`, `timingSafeEqual`) for student credentials + Web Crypto HMAC-SHA256 / SHA-256 constant-time instructor sessions (`src/lib/security/instructor-auth.ts`).
+- **Testing:** Vitest with test isolation guards (`process.env.VITEST`).
 
 ---
 
@@ -69,35 +69,36 @@ CI-Exam-Platform/
 │   └── seed-test-db.ts         # Deterministic seed script for grading workflows
 ├── src/
 │   ├── app/                    # Next.js App Router routes
-│   │   ├── (instructor)/       # Instructor portal route group
-│   │   │   ├── dashboard/      # Metrics, candidate progress, quick actions
-│   │   │   ├── exams/          # Exam builder and section configuration
-│   │   │   ├── questions/      # Question bank and verification
-│   │   │   └── results/        # Candidate grading queue and detail evaluation
+│   │   ├── instructor/         # Protected Instructor Portal (/instructor/*)
+│   │   │   ├── login/          # Instructor access key sign-in page
+│   │   │   └── (portal)/       # Auth-gated exams & submissions grading suite
 │   │   ├── exam/
 │   │   │   └── [id]/           # Candidate examination flow
 │   │   │       ├── page.tsx    # Candidate entry & credential generator screen
-│   │   │       └── take/       # Active exam interface (7-section dynamic layout)
-│   │   ├── results/
-│   │   │   └── verify/         # Candidate self-service result portal
+│   │   │       ├── take/       # Active exam interface (7-section dynamic layout)
+│   │   │       └── result/     # Submission status / published scorecard route
+│   │   ├── check-result/       # Candidate self-service result portal
 │   │   ├── api/                # Server-side REST API handlers
-│   │   │   ├── exams/          # Exam CRUD and student payloads
-│   │   │   ├── submissions/    # Start, autosave, and finalize endpoints
+│   │   │   ├── instructor/auth/# Access key verification & session cookie API
+│   │   │   ├── exams/          # Exam CRUD and sanitized student payloads
+│   │   │   ├── submissions/    # Start, autosave, finalize & instructor grading
 │   │   │   ├── results/        # Credential verification endpoint
 │   │   │   └── reports/        # jsPDF streaming endpoint
 │   │   ├── layout.tsx          # Root HTML skeleton
-│   │   └── page.tsx            # Candidate portal landing page
+│   │   └── page.tsx            # Candidate & instructor gateway homepage
 │   ├── components/             # Reusable UI component library
-│   │   ├── exam/               # Question renderers, section navigator, timer
-│   │   ├── editor/             # Monaco editor & sandboxed live preview iframe
-│   │   ├── results/            # Performance breakdown, category cards
-│   │   └── ui/                 # Buttons, dialogs, badges, inputs
+│   │   ├── exam/               # Shared LiveCodePreview sandbox component
+│   │   ├── instructor/         # Portal Sign Out & grading controls
+│   │   └── ui/                 # Buttons, cards, badges
 │   ├── lib/                    # Core business logic and engines
 │   │   ├── data/               # ExamRepository (persistence abstraction)
 │   │   ├── evaluation/         # Auto-grader and rubric scoring engine
-│   │   ├── security/           # Credential generator and password hashing
+│   │   ├── preview/            # Sandboxed preview document builder & validator
+│   │   ├── security/           # Student credentials & instructor session auth
+│   │   ├── testing/            # Three-scenario dev seeder (non-production)
 │   │   └── pdf/                # jsPDF report generation templates
-│   └── types/                  # Canonical TypeScript definitions
+│   ├── middleware.ts           # Edge route protection for /instructor/**
+│   └── types/                  # TypeScript type contracts
 │       ├── exam.ts             # Exam, section, and submission interfaces
 │       └── question.ts         # Question, rubric, and evaluation interfaces
 ├── supabase/                   # Supabase database migrations
@@ -196,14 +197,20 @@ To prevent client-side inspection vulnerabilities:
 - Accounts are locked for 15 minutes after 5 consecutive failed verification attempts.
 - Constant-time verification comparisons prevent timing attacks.
 
+### 4.4 Server-Verified Instructor Portal Protection
+- **Environment-Configured Secret:** `INSTRUCTOR_ACCESS_KEY` is evaluated strictly on the server (never bundled in `NEXT_PUBLIC_*` variables or returned by API responses). Production builds fail closed (`503`) if `INSTRUCTOR_ACCESS_KEY` is missing.
+- **Key-Bound Signed Session Cookie:** `POST /api/instructor/auth` validates candidate keys via fixed-length SHA-256 constant-time comparison and sets `ci_instructor_auth` (`HttpOnly`, `SameSite=Lax`, `Secure` in production) signed with HMAC-SHA256 and bound to a key fingerprint (`kf`) so rotating `INSTRUCTOR_ACCESS_KEY` immediately invalidates existing sessions.
+- **Defense-in-Depth Enforcement:** Enforced in Next.js Edge middleware (`src/middleware.ts`), Server Component portal layout (`src/app/instructor/(portal)/layout.tsx`), and every instructor API endpoint (`/api/exams`, `PUT /api/exams/[id]`, `GET /api/submissions`, `POST /api/submissions/[id]/grade`, `GET /api/reports/[submissionId]?type=instructor`, and privileged fields of `GET /api/submissions/[id]`).
+- **Rate Limiting:** Protects `POST /api/instructor/auth` against brute-force guesses (max 5 failed attempts per 15-minute window per client IP, returning HTTP `429`).
+
 ---
 
 ## 5. Practical Code Editor & Preview Sandbox
 
 For practical challenges (`practical` question type):
-- **Editor:** Integrated Monaco Editor with full syntax highlighting, indentation, and autocomplete for HTML and CSS.
-- **Sandbox Execution:** Rendered in a sandboxed `<iframe>` with `sandbox="allow-scripts"` (restricting parent DOM access, cookie access, and top-level navigation).
-- **Communication:** Parent injects code into iframe via `srcdoc` or blob URL with debounce protection.
+- **Editor:** Dual lightweight native React HTML and CSS editors with functional state updates preserving formatting, line breaks, and sibling tab content plus debounced server persistence.
+- **Document Builder (`src/lib/preview/build-preview-document.ts`):** Synchronously produces a complete `<!DOCTYPE html>` document for HTML-only, CSS-only paired with HTML, or combined submissions; escapes `</style>` inside CSS; strips student `<script>` / `on*` handlers; surfaces syntax warnings without crashing the UI; and intercepts preview anchor navigation cleanly.
+- **Sandbox Execution (`src/components/exam/live-code-preview.tsx`):** Shared across student taking and instructor grading views inside `<iframe sandbox="allow-scripts">` (isolated opaque origin, no `allow-same-origin`). Explicit "Refresh Preview" increments an iframe remount trigger so identical or edited documents always re-render cleanly.
 
 ---
 

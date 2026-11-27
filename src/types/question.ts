@@ -78,7 +78,9 @@ export interface Question {
   options?: QuestionOption[];                // For single-choice, multi-select, predict-output (if MCQ), find-error (if MCQ)
   matchingPairs?: MatchingPair[];            // For matching questions
   orderingItems?: OrderingItem[];            // For ordering questions (displayed scrambled to student)
-  starterCode?: string;                      // For code-completion and practical challenges
+  starterCode?: string;                      // For code-completion and legacy practical challenges
+  starterHtml?: string;                      // Pre-populated HTML tab for practical challenges
+  starterCss?: string;                       // Pre-populated CSS tab for practical challenges
   acceptedAnswers?: string[];                // For code-completion and text predict-output (normalized string comparison)
   practicalCriteria?: PracticalCriterion[];  // For practical coding challenges
   
@@ -152,6 +154,25 @@ export interface QuestionEvaluationResult {
   }>;
 }
 
+export interface SectionBreakdownItem {
+  sectionId: string;
+  title: string;
+  order: number;
+  totalQuestions: number;
+  questionsCount: number; // backward-compatibility alias
+  attemptedCount: number;
+  unansweredCount: number;
+  correctCount: number;
+  incorrectCount: number;
+  partiallyCorrectCount: number;
+  pendingCount: number;
+  marksAvailable: number;
+  marksObtained: number;
+  marksAwarded: number;   // backward-compatibility alias
+  percentage: number;
+  isPractical: boolean;
+}
+
 /**
  * Overall Evaluation Report for an entire submission
  */
@@ -185,15 +206,8 @@ export interface SubmissionEvaluationReport {
     marksObtained: number;
     percentage: number;
   }>;
-  sectionBreakdown?: Record<string, {
-    sectionId: string;
-    title: string;
-    order: number;
-    questionsCount: number;
-    marksAvailable: number;
-    marksObtained: number;
-    percentage: number;
-  }>;
+  sectionBreakdown?: Record<string, SectionBreakdownItem>;
+  sectionSummaries?: SectionBreakdownItem[];
   strengths: string[];      // Topics with >= 80%
   weakAreas: string[];      // Topics with < 50%
   recommendations: Array<{

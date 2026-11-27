@@ -1,18 +1,21 @@
 import { Question } from '../types/question';
 
 /**
- * Authoritative 54-Question Bank for Code Impact Exam
- * 
- * Comprehensive 100% curriculum coverage across HTML (Days 00–04) and CSS (Days 05–15).
- * Exactly 54 questions totaling 100 marks across 7 dynamically managed sections:
- * - Section 1: HTML Fundamentals (8 Qs, 13 Marks)
- * - Section 2: HTML Semantics & Forms (8 Qs, 14 Marks)
- * - Section 3: CSS Foundations & Selectors (7 Qs, 11 Marks)
- * - Section 4: Box Model & Display Mechanics (8 Qs, 14 Marks)
- * - Section 5: CSS Layout Systems (Flex & Grid) (10 Qs, 18 Marks)
- * - Section 6: Positioning, Pseudo-Classes, Mod (10 Qs, 15 Marks)
- * - Section 7: Practical Coding Challenges (3 Challenges, 15 Marks)
- * 
+ * Authoritative 59-Question Reusable Bank for Code Impact Exam
+ *
+ * Full curriculum bank covering HTML (Days 00–04) and CSS (Days 05–15).
+ * Active 60-Minute Examination Selection (`src/data/exam-blueprint.ts`, 100 Marks Total):
+ * - Objective Sections (Sections 1–6): 30 selected questions | 70 marks | ~35 min
+ *   - Section 1: HTML Fundamentals (5 Qs, 10 Marks, ~6.0 min)
+ *   - Section 2: HTML Semantics & Forms (4 Qs, 11 Marks, ~5.0 min)
+ *   - Section 3: CSS Foundations & Selectors (4 Qs, 10 Marks, ~4.5 min)
+ *   - Section 4: Box Model & Display Mechanics (5 Qs, 13 Marks, ~6.25 min)
+ *   - Section 5: CSS Layout Systems (Flex & Grid) (6 Qs, 13 Marks, ~6.5 min)
+ *   - Section 6: Positioning, Pseudo-Classes & Modern Features (6 Qs, 13 Marks, ~6.75 min)
+ * - Practical Section (Section 7): 5 beginner concept-based coding challenges | 30 marks | ~25 min
+ * - Reusable / Replaced Bank: 21 unused objective items + 3 retired legacy practicals preserved
+ *   for backward compatibility and custom instructor quizzes.
+ *
  * Strict Brand Rule: "Code Impact" only (never "Academy").
  */
 
@@ -217,8 +220,8 @@ export const SAMPLE_QUESTIONS: Question[] = [
     },
     "type": "find-error",
     "difficulty": "medium",
-    "marks": 2,
-    "timeEstimateSeconds": 60,
+    "marks": 3,
+    "timeEstimateSeconds": 75,
     "statement": "Inspect the form markup below. Why is the `<label>` not properly connected to the `<input>` for accessibility and browser behavior?",
     "codeSnippet": "<label for=\"user-email\">Email Address</label>\n<input type=\"email\" id=\"email\" name=\"user-email\">",
     "codeLanguage": "html",
@@ -265,7 +268,7 @@ export const SAMPLE_QUESTIONS: Question[] = [
     },
     "type": "code-completion",
     "difficulty": "medium",
-    "marks": 2,
+    "marks": 3,
     "timeEstimateSeconds": 60,
     "statement": "Fill in the missing opening and closing tags to provide a caption for the `<fieldset>` grouping below.",
     "codeSnippet": "<fieldset>\n    <___>Contact Information</___>\n    <label for=\"name\">Name</label>\n    <input type=\"text\" id=\"name\" name=\"name\">\n</fieldset>",
@@ -448,7 +451,7 @@ export const SAMPLE_QUESTIONS: Question[] = [
     "type": "predict-output",
     "difficulty": "medium",
     "marks": 2,
-    "timeEstimateSeconds": 60,
+    "timeEstimateSeconds": 50,
     "statement": "What visual shape is rendered by the following CSS applied to a `<div>` element?",
     "codeSnippet": ".avatar {\n    width: 120px;\n    height: 120px;\n    border-radius: 50%;\n    background-color: blue;\n}",
     "codeLanguage": "css",
@@ -542,7 +545,7 @@ export const SAMPLE_QUESTIONS: Question[] = [
     "type": "multi-select",
     "difficulty": "medium",
     "marks": 2,
-    "timeEstimateSeconds": 60,
+    "timeEstimateSeconds": 70,
     "statement": "Which of the following are standard default behaviors of a block element in normal flow? (Select all that apply)",
     "options": [
       {
@@ -689,7 +692,7 @@ export const SAMPLE_QUESTIONS: Question[] = [
     "type": "single-choice",
     "difficulty": "medium",
     "marks": 2,
-    "timeEstimateSeconds": 60,
+    "timeEstimateSeconds": 50,
     "statement": "In Flexbox, which properties align items along the Main Axis and the Cross Axis?",
     "options": [
       {
@@ -948,8 +951,8 @@ export const SAMPLE_QUESTIONS: Question[] = [
     },
     "type": "find-error",
     "difficulty": "medium",
-    "marks": 1,
-    "timeEstimateSeconds": 75,
+    "marks": 2,
+    "timeEstimateSeconds": 60,
     "statement": "Inspect the following HTML markup. What is the syntax error in this code snippet?\n\n`<p>Welcome to Code Impact <b>Front-end Web Development</p></b>`",
     "codeSnippet": "<p>Welcome to Code Impact <b>Front-end Web Development</p></b>",
     "codeLanguage": "html",
@@ -1041,8 +1044,8 @@ export const SAMPLE_QUESTIONS: Question[] = [
     },
     "type": "ordering",
     "difficulty": "hard",
-    "marks": 2,
-    "timeEstimateSeconds": 105,
+    "marks": 3,
+    "timeEstimateSeconds": 90,
     "statement": "Arrange the following structural elements in the correct standard top-to-bottom sequence for a valid HTML5 document skeleton.",
     "orderingItems": [
       {
@@ -1096,7 +1099,7 @@ export const SAMPLE_QUESTIONS: Question[] = [
     "marks": 1,
     "timeEstimateSeconds": 45,
     "statement": "Complete the missing HTML attribute name to link to an external or relative page named `contact.html`.\n\n`<a ________=\"contact.html\">Contact Us</a>`",
-    "starterCode": "href",
+    "starterCode": "<a ____=\"contact.html\">",
     "acceptedAnswers": [
       "href",
       "href=\"contact.html\""
@@ -1358,8 +1361,8 @@ export const SAMPLE_QUESTIONS: Question[] = [
     },
     "type": "find-error",
     "difficulty": "medium",
-    "marks": 2,
-    "timeEstimateSeconds": 75,
+    "marks": 3,
+    "timeEstimateSeconds": 60,
     "statement": "Why does the following CSS rule fail to apply the `font-size` correctly?\n\n```css\np {\n  color: blue\n  font-size: 16px;\n}\n```",
     "codeSnippet": "p {\n  color: blue\n  font-size: 16px;\n}",
     "codeLanguage": "css",
@@ -1454,7 +1457,7 @@ export const SAMPLE_QUESTIONS: Question[] = [
     "marks": 1,
     "timeEstimateSeconds": 45,
     "statement": "Complete the HTML `<link>` element in the `<head>` to connect an external stylesheet named `styles.css`.\n\n`<link ________=\"stylesheet\" href=\"styles.css\">`",
-    "starterCode": "rel",
+    "starterCode": "<link ____=\"stylesheet\">",
     "acceptedAnswers": [
       "rel",
       "rel=\"stylesheet\""
@@ -1572,8 +1575,8 @@ export const SAMPLE_QUESTIONS: Question[] = [
     },
     "type": "predict-output",
     "difficulty": "medium",
-    "marks": 2,
-    "timeEstimateSeconds": 75,
+    "marks": 3,
+    "timeEstimateSeconds": 60,
     "statement": "Consider the following HTML and CSS:\n\n```html\n<div class=\"card\">\n  <p>Code Impact Assessment</p>\n</div>\n```\n```css\n.card {\n  width: 400px;\n  text-align: center;\n}\n```\n\nHow is the paragraph text aligned?",
     "options": [
       {
@@ -1618,7 +1621,7 @@ export const SAMPLE_QUESTIONS: Question[] = [
     },
     "type": "ordering",
     "difficulty": "medium",
-    "marks": 2,
+    "marks": 3,
     "timeEstimateSeconds": 75,
     "statement": "Order the four concentric layers of the CSS Box Model from innermost layer (1) to outermost layer (4).",
     "orderingItems": [
@@ -1665,8 +1668,8 @@ export const SAMPLE_QUESTIONS: Question[] = [
     },
     "type": "predict-output",
     "difficulty": "medium",
-    "marks": 2,
-    "timeEstimateSeconds": 75,
+    "marks": 3,
+    "timeEstimateSeconds": 60,
     "statement": "Given the following CSS rule:\n\n```css\n.box {\n  padding: 10px 20px 30px 40px;\n}\n```\n\nWhat is the computed padding applied to the LEFT side of `.box`?",
     "options": [
       {
@@ -1714,7 +1717,7 @@ export const SAMPLE_QUESTIONS: Question[] = [
     "marks": 2,
     "timeEstimateSeconds": 75,
     "statement": "Complete the missing border-style keyword in the following shorthand to create an unbroken 2px red border:\n\n`border: 2px ________ #EF4444;`",
-    "starterCode": "solid",
+    "starterCode": "2px ____ #EF4444",
     "acceptedAnswers": [
       "solid",
       "2px solid #ef4444",
@@ -1741,8 +1744,8 @@ export const SAMPLE_QUESTIONS: Question[] = [
     },
     "type": "predict-output",
     "difficulty": "hard",
-    "marks": 2,
-    "timeEstimateSeconds": 105,
+    "marks": 3,
+    "timeEstimateSeconds": 75,
     "statement": "A developer applies `span.badge { width: 120px; height: 60px; }` to an inline `<span>`. What happens to the rendered dimensions of the span in the browser?",
     "options": [
       {
@@ -1929,7 +1932,7 @@ export const SAMPLE_QUESTIONS: Question[] = [
     "marks": 1,
     "timeEstimateSeconds": 45,
     "statement": "Complete the CSS property name to turn the `.navbar` element into a flex container:\n\n```css\n.navbar {\n  ________: flex;\n}\n```",
-    "starterCode": "display",
+    "starterCode": "____: flex;",
     "acceptedAnswers": [
       "display",
       "display: flex",
@@ -1956,8 +1959,8 @@ export const SAMPLE_QUESTIONS: Question[] = [
     },
     "type": "predict-output",
     "difficulty": "medium",
-    "marks": 2,
-    "timeEstimateSeconds": 75,
+    "marks": 3,
+    "timeEstimateSeconds": 65,
     "statement": "When a flex container has `flex-direction: column;`, which axis does `justify-content` align items along?",
     "options": [
       {
@@ -2047,7 +2050,7 @@ export const SAMPLE_QUESTIONS: Question[] = [
     },
     "type": "predict-output",
     "difficulty": "medium",
-    "marks": 2,
+    "marks": 3,
     "timeEstimateSeconds": 75,
     "statement": "A CSS Grid container has `width: 900px; display: grid; grid-template-columns: 2fr 1fr; gap: 0;`. What are the computed pixel widths of the two columns?",
     "options": [
@@ -2140,7 +2143,7 @@ export const SAMPLE_QUESTIONS: Question[] = [
     "type": "predict-output",
     "difficulty": "medium",
     "marks": 2,
-    "timeEstimateSeconds": 75,
+    "timeEstimateSeconds": 60,
     "statement": "An element has `position: relative; top: 20px; left: 10px;`. What happens to the space it originally occupied in the document flow?",
     "options": [
       {
@@ -2185,7 +2188,7 @@ export const SAMPLE_QUESTIONS: Question[] = [
     },
     "type": "find-error",
     "difficulty": "medium",
-    "marks": 2,
+    "marks": 3,
     "timeEstimateSeconds": 75,
     "statement": "A developer writes `.badge { position: absolute; top: 0; right: 0; }` intending to place a badge in the corner of a `.card` div. However, the badge appears in the top-right corner of the whole browser window. What is missing?",
     "options": [
@@ -2277,8 +2280,8 @@ export const SAMPLE_QUESTIONS: Question[] = [
     },
     "type": "predict-output",
     "difficulty": "medium",
-    "marks": 2,
-    "timeEstimateSeconds": 75,
+    "marks": 3,
+    "timeEstimateSeconds": 70,
     "statement": "In an ordered list with 4 items:\n\n```html\n<ol>\n  <li>Alpha</li>\n  <li>Beta</li>\n  <li>Gamma</li>\n  <li>Delta</li>\n</ol>\n```\n```css\nli:nth-child(even) {\n  background-color: #E2E8F0;\n}\n```\n\nWhich items will have the background color applied?",
     "options": [
       {
@@ -2324,7 +2327,7 @@ export const SAMPLE_QUESTIONS: Question[] = [
     "type": "predict-output",
     "difficulty": "easy",
     "marks": 1,
-    "timeEstimateSeconds": 45,
+    "timeEstimateSeconds": 50,
     "statement": "Given the media query:\n\n```css\n@media (max-width: 600px) {\n  .sidebar {\n    display: none;\n  }\n}\n```\n\nWhat is the computed display of `.sidebar` when viewed on a device with a screen width of 480px?",
     "options": [
       {
@@ -2369,8 +2372,8 @@ export const SAMPLE_QUESTIONS: Question[] = [
     },
     "type": "find-error",
     "difficulty": "medium",
-    "marks": 1,
-    "timeEstimateSeconds": 75,
+    "marks": 2,
+    "timeEstimateSeconds": 60,
     "statement": "A developer defines:\n\n```css\n.btn:hover {\n  background-color: #2563EB;\n  transition: background-color 0.3s ease;\n}\n```\n\nWhat visual flaw happens when the user moves their cursor AWAY from the button?",
     "options": [
       {
@@ -2449,5 +2452,235 @@ export const SAMPLE_QUESTIONS: Question[] = [
     "createdAt": "2026-11-22T00:00:00.000Z",
     "updatedAt": "2026-11-22T00:00:00.000Z",
     "approvedAt": "2026-11-22T00:00:00.000Z"
+  },
+  {
+    "id": "HTML-D02-S04-001",
+    "version": 1,
+    "domain": "html",
+    "topic": "HTML Elements",
+    "concept": "Unordered list with hyperlink items",
+    "learningObjective": "Create an unordered list containing valid linked list items using ul, li, and a tags.",
+    "source": {
+      "file": "day-02.md",
+      "section": "4. Unordered Lists"
+    },
+    "type": "practical",
+    "difficulty": "easy",
+    "marks": 5,
+    "timeEstimateSeconds": 240,
+    "statement": "### Challenge 1: Course Resource Links List\n\n**What to do:**  \nInside `<section class=\"resource-box\">` (right below the `<h2>` heading in the **HTML** tab), add an unordered list (`<ul>`) with two list items (`<li>`):\n1. First item: a link with text `HTML Guide` pointing to `html.html`.\n2. Second item: a link with text `CSS Guide` pointing to `css.html`.\n\n**Expected result:**  \nA bulleted list of two clickable links appears inside the bordered Study Links box.\n\n**Constraints:**  \n- Edit only inside `<section class=\"resource-box\">` in the **HTML** tab.\n- Keep the `<section class=\"resource-box\">` wrapper and `<h2>Study Links</h2>` unchanged.",
+    "starterCode": "<section class=\"resource-box\">\n  <h2>Study Links</h2>\n  <!-- Add your unordered list with two links here -->\n</section>",
+    "starterHtml": "<section class=\"resource-box\">\n  <h2>Study Links</h2>\n  <!-- Add your unordered list with two links here -->\n</section>",
+    "starterCss": ".resource-box {\n  font-family: sans-serif;\n  padding: 16px;\n  border: 1px solid #cbd5e1;\n  max-width: 320px;\n}",
+    "codeLanguage": "html",
+    "practicalCriteria": [
+      {
+        "id": "crit-1",
+        "description": "Wraps items inside a <ul> unordered list below <h2>",
+        "marks": 1
+      },
+      {
+        "id": "crit-2",
+        "description": "Includes two <li> list items inside <ul>",
+        "marks": 2
+      },
+      {
+        "id": "crit-3",
+        "description": "Contains <a href=\"html.html\">HTML Guide</a> and <a href=\"css.html\">CSS Guide</a> links cleanly",
+        "marks": 2
+      }
+    ],
+    "correctAnswer": "Evaluated against practical rubric criteria by instructor.",
+    "explanation": "Day 2 Sections 1 & 4 cover <a> with href and <ul>/<li> structure. Minor whitespace or attribute ordering typos do not lose marks when the list and links work correctly.",
+    "status": "approved",
+    "createdBy": "manual",
+    "createdAt": "2026-11-25T19:50:00.000Z",
+    "updatedAt": "2026-11-25T19:50:00.000Z",
+    "approvedAt": "2026-11-25T19:50:00.000Z"
+  },
+  {
+    "id": "HTML-D04-S02-002",
+    "version": 1,
+    "domain": "html",
+    "topic": "HTML Forms",
+    "concept": "Label for and input id binding with email input and submit button",
+    "learningObjective": "Bind a label to an email input using for and id attributes alongside a submit button.",
+    "source": {
+      "file": "day-04.md",
+      "section": "2. Label"
+    },
+    "type": "practical",
+    "difficulty": "medium",
+    "marks": 6,
+    "timeEstimateSeconds": 300,
+    "statement": "### Challenge 2: Accessible Newsletter Email Field\n\n**What to do:**  \nInside the starter `<form class=\"newsletter-form\">` (below the `<h3>` in the **HTML** tab), add:\n1. A `<label>` with text `Email Address` and `for=\"student-email\"`.\n2. An `<input>` connected to the label with `id=\"student-email\"`, `type=\"email\"`, `placeholder=\"Enter email\"`, and `required`.\n3. A submit button `<button type=\"submit\">Subscribe</button>`.\n\n**Expected result:**  \nClicking the \"Email Address\" label focuses the email box showing placeholder \"Enter email\", followed by a Subscribe button.\n\n**Constraints:**  \n- Edit only inside `<form class=\"newsletter-form\">` in the **HTML** tab.\n- Keep `class=\"newsletter-form\"` and the `<h3>` heading unchanged.",
+    "starterCode": "<form class=\"newsletter-form\">\n  <h3>Join Batch Updates</h3>\n  <!-- Add label, email input, and submit button here -->\n</form>",
+    "starterHtml": "<form class=\"newsletter-form\">\n  <h3>Join Batch Updates</h3>\n  <!-- Add label, email input, and submit button here -->\n</form>",
+    "starterCss": ".newsletter-form {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  max-width: 280px;\n  font-family: sans-serif;\n}\n\ninput, button {\n  padding: 8px;\n  font-size: 14px;\n}",
+    "codeLanguage": "html",
+    "practicalCriteria": [
+      {
+        "id": "crit-1",
+        "description": "Connects <label for=\"student-email\">Email Address</label> to <input id=\"student-email\">",
+        "marks": 2
+      },
+      {
+        "id": "crit-2",
+        "description": "Configures <input> with type=\"email\", placeholder=\"Enter email\", and required",
+        "marks": 2
+      },
+      {
+        "id": "crit-3",
+        "description": "Adds <button type=\"submit\">Subscribe</button> inside the form",
+        "marks": 2
+      }
+    ],
+    "correctAnswer": "Evaluated against practical rubric criteria by instructor.",
+    "explanation": "Day 4 Sections 2, 3, 5, and 7 teach <label for> matching <input id>, input types, required/placeholder attributes, and <button type=\"submit\">. Award partial marks per satisfied requirement.",
+    "status": "approved",
+    "createdBy": "manual",
+    "createdAt": "2026-11-25T19:50:00.000Z",
+    "updatedAt": "2026-11-25T19:50:00.000Z",
+    "approvedAt": "2026-11-25T19:50:00.000Z"
+  },
+  {
+    "id": "CSS-D06-S03-003",
+    "version": 1,
+    "domain": "css",
+    "topic": "CSS Box Model",
+    "concept": "Card padding, border, border-radius, and margin styling",
+    "learningObjective": "Apply internal padding, visible border, rounded corners, and external margin to a card.",
+    "source": {
+      "file": "day-06-css-box-model.md",
+      "section": "5. Padding vs Margin"
+    },
+    "type": "practical",
+    "difficulty": "medium",
+    "marks": 6,
+    "timeEstimateSeconds": 300,
+    "statement": "### Challenge 3: Notice Card Spacing & Border Radius\n\n**What to do:**  \nStyle the provided `.notice-card` element in the **CSS** tab:\n1. Add `20px` of space **inside** the card (`padding`).\n2. Add a `2px solid black` border (`border`).\n3. Round all four corners by `12px` (`border-radius`).\n4. Add `16px` of space **outside** the card (`margin`).\n\n**Expected result:**  \nThe heading and paragraph sit cleanly inside a rounded solid black card frame with breathing room outside the box.\n\n**Constraints:**  \n- Edit only inside `.notice-card` in the **CSS** tab.\n- Do not modify the HTML markup or rename `.notice-card`.",
+    "starterCode": ".notice-card {\n  background-color: #f1f5f9;\n  width: 280px;\n  font-family: sans-serif;\n  /* Add padding, border, border-radius, and margin below */\n}",
+    "starterHtml": "<div class=\"notice-card\">\n  <h3>Exam Reminder</h3>\n  <p>Check your HTML tags and CSS selectors carefully.</p>\n</div>",
+    "starterCss": ".notice-card {\n  background-color: #f1f5f9;\n  width: 280px;\n  font-family: sans-serif;\n  /* Add padding, border, border-radius, and margin below */\n}",
+    "codeLanguage": "css",
+    "practicalCriteria": [
+      {
+        "id": "crit-1",
+        "description": "Sets internal spacing using padding: 20px",
+        "marks": 2
+      },
+      {
+        "id": "crit-2",
+        "description": "Adds visible border using border: 2px solid black (or equivalent individual border properties)",
+        "marks": 2
+      },
+      {
+        "id": "crit-3",
+        "description": "Rounds corners with border-radius: 12px",
+        "marks": 1
+      },
+      {
+        "id": "crit-4",
+        "description": "Adds outer spacing using margin: 16px",
+        "marks": 1
+      }
+    ],
+    "correctAnswer": "Evaluated against practical rubric criteria by instructor.",
+    "explanation": "Day 6 Box Model Sections 2–5 and Border Radius Section 1 teach padding (inside), border, margin (outside), and border-radius. Individual side properties achieving equivalent spacing merit credit.",
+    "status": "approved",
+    "createdBy": "manual",
+    "createdAt": "2026-11-25T19:50:00.000Z",
+    "updatedAt": "2026-11-25T19:50:00.000Z",
+    "approvedAt": "2026-11-25T19:50:00.000Z"
+  },
+  {
+    "id": "CSS-D09-S04-003",
+    "version": 1,
+    "domain": "css",
+    "topic": "CSS Flexbox",
+    "concept": "Centering elements horizontally and vertically with Flexbox and gap",
+    "learningObjective": "Use Flexbox display, justify-content, align-items, and gap to center buttons inside a container.",
+    "source": {
+      "file": "day-09.md",
+      "section": "9. Common Flexbox Example"
+    },
+    "type": "practical",
+    "difficulty": "medium",
+    "marks": 6,
+    "timeEstimateSeconds": 300,
+    "statement": "### Challenge 4: Centering Buttons with Flexbox\n\n**What to do:**  \nUpdate the `.action-bar` rule in the **CSS** tab so its two buttons:\n1. Use Flexbox layout (`display: flex`).\n2. Are centered **horizontally** (`justify-content: center`).\n3. Are centered **vertically** (`align-items: center`).\n4. Have `16px` of space between them (`gap: 16px`).\n\n**Expected result:**  \nBoth buttons appear side by side in the horizontal and vertical center of the `120px`-tall dashed container, separated by `16px`.\n\n**Constraints:**  \n- Edit only `.action-bar` in the **CSS** tab.\n- Do not change the HTML elements or `.btn` styling.",
+    "starterCode": ".action-bar {\n  height: 120px;\n  border: 1px dashed #94a3b8;\n  /* Turn on Flexbox, center horizontally & vertically, and add gap below */\n}\n\n.btn {\n  padding: 8px 16px;\n}",
+    "starterHtml": "<div class=\"action-bar\">\n  <button class=\"btn\">Save</button>\n  <button class=\"btn\">Preview</button>\n</div>",
+    "starterCss": ".action-bar {\n  height: 120px;\n  border: 1px dashed #94a3b8;\n  /* Turn on Flexbox, center horizontally & vertically, and add gap below */\n}\n\n.btn {\n  padding: 8px 16px;\n}",
+    "codeLanguage": "css",
+    "practicalCriteria": [
+      {
+        "id": "crit-1",
+        "description": "Enables Flexbox container via display: flex on .action-bar",
+        "marks": 2
+      },
+      {
+        "id": "crit-2",
+        "description": "Centers buttons horizontally and vertically via justify-content: center and align-items: center",
+        "marks": 2
+      },
+      {
+        "id": "crit-3",
+        "description": "Adds 16px spacing between buttons using gap: 16px",
+        "marks": 2
+      }
+    ],
+    "correctAnswer": "Evaluated against practical rubric criteria by instructor.",
+    "explanation": "Day 9 Sections 2, 4, 5, 6, 7, and 9 teach display: flex, justify-content: center (main axis), align-items: center (cross axis), and gap. Award 1 mark per correct alignment property if one is missing.",
+    "status": "approved",
+    "createdBy": "manual",
+    "createdAt": "2026-11-25T19:50:00.000Z",
+    "updatedAt": "2026-11-25T19:50:00.000Z",
+    "approvedAt": "2026-11-25T19:50:00.000Z"
+  },
+  {
+    "id": "CSS-D12-S02-002",
+    "version": 1,
+    "domain": "css",
+    "topic": "CSS Grid",
+    "concept": "Two-column Grid layout with 2fr 1fr column widths and gap",
+    "learningObjective": "Implement a two-column Grid container where main content gets twice the fractional width of the sidebar.",
+    "source": {
+      "file": "day-12.md",
+      "section": "Main Content and Sidebar"
+    },
+    "type": "practical",
+    "difficulty": "medium",
+    "marks": 7,
+    "timeEstimateSeconds": 360,
+    "statement": "### Challenge 5: Two-Column Grid Main Content & Sidebar\n\n**What to do:**  \nUpdate the `.layout` rule in the **CSS** tab so `.main` and `.sidebar` sit side by side as a CSS Grid:\n1. Turn on CSS Grid (`display: grid`).\n2. Create two columns where the left column (`.main`) is **twice as wide** as the right column (`.sidebar`) using `fr` units (`2fr 1fr`).\n3. Add `16px` of space between the columns (`gap: 16px`).\n\n**Expected result:**  \nMain Content occupies two-thirds of the row and Sidebar occupies one-third on the right, separated by `16px`.\n\n**Constraints:**  \n- Edit only `.layout` in the **CSS** tab.\n- Keep the HTML and `.main` / `.sidebar` background rules unchanged.",
+    "starterCode": ".layout {\n  font-family: sans-serif;\n  /* Turn on CSS Grid, set 2fr 1fr columns, and add 16px gap below */\n}\n\n.main {\n  background-color: #dbeafe;\n  padding: 20px;\n}\n\n.sidebar {\n  background-color: #dcfce7;\n  padding: 20px;\n}",
+    "starterHtml": "<div class=\"layout\">\n  <div class=\"main\">Main Content</div>\n  <div class=\"sidebar\">Sidebar</div>\n</div>",
+    "starterCss": ".layout {\n  font-family: sans-serif;\n  /* Turn on CSS Grid, set 2fr 1fr columns, and add 16px gap below */\n}\n\n.main {\n  background-color: #dbeafe;\n  padding: 20px;\n}\n\n.sidebar {\n  background-color: #dcfce7;\n  padding: 20px;\n}",
+    "codeLanguage": "css",
+    "practicalCriteria": [
+      {
+        "id": "crit-1",
+        "description": "Enables Grid container via display: grid on .layout",
+        "marks": 2
+      },
+      {
+        "id": "crit-2",
+        "description": "Defines proportional columns via grid-template-columns: 2fr 1fr",
+        "marks": 3
+      },
+      {
+        "id": "crit-3",
+        "description": "Adds 16px column spacing via gap: 16px",
+        "marks": 2
+      }
+    ],
+    "correctAnswer": "Evaluated against practical rubric criteria by instructor.",
+    "explanation": "Day 12 Section \"Main Content and Sidebar\" demonstrates display: grid; grid-template-columns: 2fr 1fr; gap: 12px. Award partial credit (e.g. 1–2 marks on crit-2) if grid-template-columns uses another ratio such as 1fr 1fr.",
+    "status": "approved",
+    "createdBy": "manual",
+    "createdAt": "2026-11-25T19:50:00.000Z",
+    "updatedAt": "2026-11-25T19:50:00.000Z",
+    "approvedAt": "2026-11-25T19:50:00.000Z"
   }
 ];

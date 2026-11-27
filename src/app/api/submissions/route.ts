@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import { ExamRepository } from '@/lib/data/exam-repository';
+import { requireInstructorApi } from '@/lib/security/instructor-auth';
 
 export async function GET(request: Request) {
+  const authError = await requireInstructorApi(request);
+  if (authError) return authError;
+
   try {
     const { searchParams } = new URL(request.url);
     const examId = searchParams.get('examId');

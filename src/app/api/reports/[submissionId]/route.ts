@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { ExamRepository } from '@/lib/data/exam-repository';
 import { generateStudentReportPDF, generateInstructorReportPDF } from '@/lib/pdf/report-generator';
+import { requireInstructorApi } from '@/lib/security/instructor-auth';
 
 export async function GET(
   request: Request,
@@ -10,6 +11,11 @@ export async function GET(
     const { submissionId } = await params;
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type') || 'student';
+
+    if (type === 'instructor') {
+      const authError = await requireInstructorApi(request);
+      if (authError) return authError;
+    }
 
     const submission = ExamRepository.getSubmission(submissionId);
     if (!submission) {
@@ -35,16 +41,17 @@ export async function GET(
     }
 
     const sanitizedName = (submission.studentName || 'Candidate').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const ref = submission.studentReference ? `-${submission.studentReference}` : '';
 
     let pdfBytes: Uint8Array;
     let filename: string;
 
     if (type === 'instructor') {
       pdfBytes = generateInstructorReportPDF(report, exam, submission);
-      filename = `Code-Impact-Instructor-Audit-${sanitizedName}-${submissionId}.pdf`;
+      filename = `Code-Impact-Instructor-Audit-${sanitizedName}${ref}-${submissionId}.pdf`;
     } else {
       pdfBytes = generateStudentReportPDF(report, exam);
-      filename = `Code-Impact-Student-Report-${sanitizedName}-${submissionId}.pdf`;
+      filename = `Code-Impact-Student-Report-${sanitizedName}${ref}-${submissionId}.pdf`;
     }
 
     return new Response(pdfBytes as unknown as BodyInit, {

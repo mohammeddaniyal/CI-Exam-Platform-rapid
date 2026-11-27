@@ -125,11 +125,11 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | Command | Action |
 |---|---|
 | `npm run dev` | Starts the Next.js local development server on port 3000. |
-| `npm test` | Runs all 7 Vitest test suites (68 unit, integration, and lifecycle tests). |
+| `npm test` | Runs all 12 Vitest test suites (103 unit, integration, security, and lifecycle tests). |
 | `npm run typecheck` | Executes strict TypeScript validation with `--noEmit` (0 errors expected). |
 | `npm run build` | Compiles optimized production bundle across all static and dynamic routes. |
 | `npm run start` | Serves the compiled production build locally. |
-| `npm run db:seed:test` | Resets development storage and seeds 10 realistic student attempts across Scenarios A–D. |
+| `npm run db:seed:test` | Resets development storage and seeds the 3 intentional test scenarios (A, B, and C). |
 | `npm run db:reset:test` | Backs up `.data/` to `.data/backup/` and cleans submission records. |
 
 ---
@@ -139,27 +139,32 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 - **Homepage:** [http://localhost:3000/](http://localhost:3000/) — Overview with three action gateways.
 - **Candidate Examination Landing:** [http://localhost:3000/exam/exam-html-css-foundations](http://localhost:3000/exam/exam-html-css-foundations) — Register name and generate credentials.
 - **Result Access Portal:** [http://localhost:3000/check-result](http://localhost:3000/check-result) — Enter Reference Number and Private Access Code to view published scorecards.
-- **Instructor Exam Manager:** [http://localhost:3000/instructor/exams](http://localhost:3000/instructor/exams) — Manage exams, durations, and active states.
-- **Instructor Exam Wizard:** [http://localhost:3000/instructor/exams/new](http://localhost:3000/instructor/exams/new) — Author custom section-based assessments.
-- **Instructor Submissions & Grading Portal:** [http://localhost:3000/instructor/submissions](http://localhost:3000/instructor/submissions) — Review submissions, grade practical code, and publish scorecards.
+- **Instructor Access Sign-In:** [http://localhost:3000/instructor/login](http://localhost:3000/instructor/login) — Server-verified access key entry gating all `/instructor/*` portals.
+- **Instructor Exam Manager:** [http://localhost:3000/instructor/exams](http://localhost:3000/instructor/exams) — Manage exams, durations, and active states (authenticated).
+- **Instructor Exam Wizard:** [http://localhost:3000/instructor/exams/new](http://localhost:3000/instructor/exams/new) — Author custom section-based assessments (authenticated).
+- **Instructor Submissions & Grading Portal:** [http://localhost:3000/instructor/submissions](http://localhost:3000/instructor/submissions) — Review submissions, grade practical code, and publish scorecards (authenticated).
+
+### Instructor Access Key Configuration & Rotation
+Set `INSTRUCTOR_ACCESS_KEY` (and `AUTH_SECRET` / optional `INSTRUCTOR_SESSION_SECRET`) in `.env.local` or deployment environment variables (see `.env.example`).
+- **Fail-Closed Production:** In production (`NODE_ENV=production`), `/api/instructor/auth` refuses logins (`503`) unless `INSTRUCTOR_ACCESS_KEY` is explicitly set. In local non-production runs without `.env.local` overrides, configure `INSTRUCTOR_ACCESS_KEY` in `.env.local` or use the non-production development default in `src/lib/security/instructor-auth.ts`.
+- **Key Rotation:** Updating `INSTRUCTOR_ACCESS_KEY` on the server immediately invalidates all previously issued `ci_instructor_auth` cookies via the session's key-epoch fingerprint (`kf`).
 
 ---
 
-## 7. Testing Environment & Dummy Data
+## 7. Testing Environment & Three Seeded Scenarios
 
-The repository includes a dedicated seed mechanism for testing the grading workflow:
+The repository includes a dedicated development-only seed mechanism (`NODE_ENV !== 'production'`) matching the 100-mark / 60-minute exam:
 
 ```bash
 npm run db:seed:test
 ```
 
-This generates 10 realistic Indian student attempts across 4 test scenarios:
-- **Scenario A (Awaiting Practical Review):** Aarav Sharma, Aditi Verma, Rahul Patel.
-- **Scenario B (Partially Graded Draft):** Priya Singh, Arjun Mehta.
-- **Scenario C (Fully Graded, Unpublished):** Sneha Gupta, Rohan Jain.
-- **Scenario D (Published Results):** Ananya Mishra (98% Pass), Karan Yadav (76% Pass), Neha Tiwari (44% Needs Revision).
+This clears stale fixtures and generates **3 intentional test scenarios**:
+- **Scenario A — Completed Student:** Realistic mix of objective answers with good score, all 5 practicals graded, and result published (`published`).
+- **Scenario B — Pending Practical Evaluation:** Mixed correct, incorrect, and unanswered objective items with all 5 practicals submitted and pending manual review (`needs_manual_review`, not published).
+- **Scenario C — Mixed Performance:** Realistic mixed objective answers with partial practical rubric marks and published feedback (`published`).
 
-Credentials and instructions are stored in the local-only `TEST-DATA-GUIDE.md` (Git-ignored).
+Generated credentials for local verification are written to `.test-credentials.json` (Git-ignored). To restore a clean empty submission store without scenarios, run `npm run db:reset:test`. Production environments never auto-seed dummy student submissions.
 
 ---
 

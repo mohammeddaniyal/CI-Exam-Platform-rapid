@@ -1,9 +1,9 @@
 # Code Impact Exam — Authoritative Project State
 
-**Verification Date:** November 25, 2026  
-**Status:** Feature-Complete Core Lifecycle (100% Verified)  
+**Verification Date:** November 26, 2026  
+**Status:** Feature-Complete Core Lifecycle + Pre-Deployment Security & Preview Ready  
 **Repository Branch:** `main`  
-**Automated Tests:** 68/68 Passed | **TypeScript Typecheck:** 0 Errors | **Production Build:** 17/17 Routes Compiled Cleanly
+**Automated Tests:** 103/103 Passed (12/12 Suites) | **TypeScript Typecheck:** 0 Errors | **Production Build:** 21 Routes + Middleware Compiled Cleanly
 
 ---
 
@@ -16,15 +16,18 @@ The **Code Impact Exam** platform has completed all foundational and advanced de
 - Two-stage instructor practical grading, rubric draft saving, finalization, and publication gating.
 - Secure, rate-limited Student Result Access Portal (`/check-result`).
 - High-fidelity server-side binary PDF generation for Student Diagnostic Reports and Instructor Audit Sheets.
-- Repeatable, idempotent database seeding with 10 realistic Indian student attempts across Scenarios A, B, C, and D.
+- Server-verified Instructor Access Key authentication (`ci_instructor_auth` HttpOnly cookie) gating all `/instructor/**` routes and instructor APIs.
+- Repeatable, idempotent development database seeding with 3 intentional test scenarios (Completed Student, Pending Practical Evaluation, and Mixed Performance).
 
 ---
 
 ## 2. Feature Implementation Status
 
-### 2.1 Question & Examination Engine (100% Complete)
-- [x] **54 Pre-Seeded Authoritative Questions:** Fully verified against the 18 lesson notes in `notes/`.
-- [x] **7 Dynamic Sections:** Grouped pedagogically into HTML Fundamentals, Semantics & Forms, CSS Selectors, Box Model, Flexbox & Grid, Positioning & Modern Features, and Practical Challenges.
+### 2.1 Question & Examination Engine (100% Complete — 60-Minute / 100-Mark Blueprint)
+- [x] **59-Question Bank + 60-Minute / 100-Mark Active Exam:** Full bank preserved as `status: 'approved'` in `src/data/sample-questions.ts`, partitioned by `src/data/exam-blueprint.ts` into the beginner **60-minute, 100-mark** active exam (`exam-html-css-foundations`): **30 selected objective questions** (**70 marks**, ~31.4 min active / ~35 min paced) across Sections 1–6 plus **5 beginner concept-based practical challenges** (**30 marks**, 25 min paced: `HTML-D02-S04-001`, `HTML-D04-S02-002`, `CSS-D06-S03-003`, `CSS-D09-S04-003`, `CSS-D12-S02-002`), while **21 unused objective questions** and **3 retired legacy practicals** (`HTML-D04-S01-001`, `CSS-D12-S02-001`, `CSS-D09-S01-001`) remain in the bank for custom exams and backward compatibility.
+- [x] **7 Dynamic Sections:** HTML Fundamentals (5 Qs, 10m), Semantics & Forms (4 Qs, 11m), CSS Selectors (4 Qs, 10m), Box Model & Display (5 Qs, 13m), Layout Systems Flex & Grid (6 Qs, 13m), Positioning & Modern CSS (6 Qs, 13m), and Practical Coding Challenges (5 Qs, 30m).
+- [x] **Dual Starter Scaffolding & Practical Evaluation Distinction:** Added `starterHtml` / `starterCss` support across `Question`, `SanitizedQuestion`, `getStudentExamPayload()`, and `/exam/[id]/take` so beginners get pre-populated HTML and CSS in the right tabs; updated `evaluator.ts` so unattempted practical challenges remain pending instructor review (`isPendingReview: true`) without being treated as finalized zero and stay cleanly distinguishable under `unansweredCount` vs. `incorrectCount`.
+- [x] **Code-Completion Leak Remediation:** Fixed 4 excluded bank `code-completion` items whose `starterCode` previously leaked exact `correctAnswer` text.
 - [x] **8 Supported Question Types:**
   1. `single-choice` (Exact match)
   2. `multi-select` (All-or-nothing scoring)
@@ -48,10 +51,11 @@ The **Code Impact Exam** platform has completed all foundational and advanced de
 - [x] **Synchronized Countdown Timer:** Server deadline calculation (`deadlineAt = startedAt + duration`) with visual red pulse warning when $< 5$ minutes remain.
 - [x] **Question Navigator Grid:** Bidirectional navigation with visual status badges (Answered, Unanswered, Marked for Review, Current Question).
 - [x] **Debounced Autosave:** Answers automatically synced to `/api/submissions/[id]` on change.
-- [x] **Dual Practical Code Editors:** Dedicated HTML and CSS syntax containers with live sandboxed `<iframe>` preview (`sandbox="allow-scripts"`).
+- [x] **Dual Practical Code Editors & Reliable Sandboxed Preview:** Dedicated HTML and CSS native editors paired with shared `<LiveCodePreview />` (`src/components/exam/live-code-preview.tsx`) and `buildPreviewDocument()` (`src/lib/preview/build-preview-document.ts`) rendering complete non-empty `srcDoc` documents inside `<iframe sandbox="allow-scripts">` (zero initial blank-frame mount bug, live debounced updates across HTML/CSS tabs without state loss, forced iframe refresh trigger, CSS `</style>` escaping, and non-blocking syntax diagnostics).
 - [x] **In-Page Submission Confirmation Screen:** Replaces provisional score leakage with a clean confirmation banner, Reference Number, copy button, timestamp, and clear notice that practical coding challenges require instructor grading.
 
 ### 2.4 Instructor Workspace & Grading Suite (100% Complete)
+- [x] **Server-Verified Access Key Protection:** Dedicated sign-in portal (`/instructor/login`) backed by `POST /api/instructor/auth` with fixed-length SHA-256 constant-time key verification against server-only `INSTRUCTOR_ACCESS_KEY` (fail-closed `503` in production if unset), key-rotation-bound HMAC-SHA256 `ci_instructor_auth` `HttpOnly` cookie, brute-force IP rate limiting (`429`), Next.js Edge middleware + Server Component portal guards, Sign Out (`DELETE /api/instructor/auth`), fail-closed `401` enforcement across all instructor API endpoints, and strict scoping of `GET /api/submissions/[id]` so non-instructor callers cannot access exam answer keys or unpublished scores.
 - [x] **Submissions Dashboard (`/instructor/submissions`):** Filter by status (`All`, `Pending Practical`, `Ready to Publish`, `Published`), search by candidate name, email, ID, or Reference Number.
 - [x] **Instructor Grading Portal (`/instructor/submissions/[id]`):** Candidate metadata audit, side-by-side HTML/CSS review, sandboxed preview, and collapsible objective question audit sheet.
 - [x] **Predefined Rubric Criteria Form:** Numerical input per criterion bounded strictly by `maxMarks` (rejects negative numbers and marks exceeding maximum).
@@ -65,19 +69,25 @@ The **Code Impact Exam** platform has completed all foundational and advanced de
 - [x] **Standalone Portal (`/check-result`):** Clean credential entry form for Student Reference Number and Private Access Code.
 - [x] **Brute-Force Rate Limiting:** Maximum 5 failed attempts per 15 minutes per IP/reference.
 - [x] **Secure "Under Evaluation" State:** For unfinalized or unpublished exams, displays student details and status notice with zero score leakage.
-- [x] **Verified Published Scorecard:** Displays total score, percentage, passed/revision status badge, objective vs practical breakdown, section performance bar chart, and practical criteria feedback.
-- [x] **Official PDF Download:** Direct 1-click download of the official performance report.
+- [x] **Verified Published Scorecard:** Displays total score, percentage, passed/revision status badge, objective vs practical breakdown, section performance table (with questions, attempted, correct, incorrect, marks, and accuracy percentages), and practical criteria feedback.
+- [x] **Official PDF Download:** Direct 1-click download of the official performance report with reference-coded filename.
 
 ### 2.6 PDF Report Generation (100% Complete)
-- [x] **Student Performance Report:** Candidate name, Student Reference Number, exam metadata, score cards, topic breakdown table, diagnostic insights (strengths $\ge 80\%$, revision areas $< 50\%$), curriculum-traced revision recommendations, and question evaluation sheet.
-- [x] **Instructor Audit Sheet:** Candidate metadata, submission audit, marks breakdown (auto vs manual), and full question/answer audit sheet.
+- [x] **Student Performance Report:** Candidate name, Student Reference Number, official Code Impact logo, score cards, Part A Objective section breakdown table (with question counts, attempts, correct, incorrect, marks, and accuracy), Part B Practical coding evaluations with rubric marks and instructor comments, diagnostic insights (strengths $\ge 80\%$, revision areas $< 50\%$), and curriculum-traced revision recommendations mapped to `notes/`.
+- [x] **Instructor Audit Sheet:** Candidate metadata, submission audit, marks breakdown (auto vs manual), section audit table, and full question/answer audit sheet with official logo.
 - [x] **Publication Security Gate:** `/api/reports/[submissionId]?type=student` returns `403 Forbidden` if the exam is not yet published.
 - [x] **Layout & Pagination Guards:** Dynamic height calculation (`checkPageBreak`) prevents multi-section tables and feedback text from bleeding over page margins.
 
-### 2.7 Database Seeding & Testing Tooling (100% Complete)
+### 2.7 Brand Identity & UI/UX Refinement (100% Complete)
+- [x] **Official Brand Identity:** Canonical palette `#05192F` (Prussian Navy), `#FF5800` (Electric Impact Orange), `#005075` (Oceanic Steel).
+- [x] **Official Vector & Raster Assets:** Embedded authentic 479×478 logo into `public/brand/logo.png`, `public/favicon.png`, and base64 embedded in PDF generator.
+- [x] **Instructor Code Review Suite:** Native `CodeReviewViewer` component featuring syntax highlighting, line numbers, word-wrap toggle, and non-destructive code formatting.
+- [x] **Section Performance Audit:** Complete question count calculation (`attemptedCount`, `unansweredCount`, `correctCount`, `incorrectCount`, `marksAwarded`, `marksAvailable`, `percentage`) across all 7 examination sections.
+
+### 2.8 Database Seeding & Testing Tooling (100% Complete)
 - [x] **Safe Reset Command:** `npm run db:reset:test` creates automated backups in `.data/backup/` and cleans submission stores (enforces non-production).
-- [x] **Repeatable Seed Command:** `npm run db:seed:test` generates 10 realistic Indian student attempts across Scenarios A, B, C, and D.
-- [x] **Local Credentials Storage:** Generates `.test-credentials.json` and `TEST-DATA-GUIDE.md` (Git-ignored).
+- [x] **Repeatable 3-Scenario Seed Command:** `npm run db:seed:test` (`src/lib/testing/dev-scenarios.ts` + `scripts/seed-test-db.ts`) removes stale fixtures and seeds **3 intentional test scenarios** matching the 100-mark exam: Scenario A (Completed Student, published), Scenario B (Pending Practical Evaluation with mixed correct/incorrect/unanswered objective items, unpublished), and Scenario C (Mixed Performance with partial practical marks, published). Never auto-seeds dummy student submissions in production (`NODE_ENV === 'production'`).
+- [x] **Local Credentials Storage:** Generates `.test-credentials.json` (Git-ignored).
 - [x] **Vitest Test Isolation:** `ExamRepository` automatically isolates automated tests to in-memory stores, preventing test runs from polluting development JSON files.
 
 ---
@@ -91,8 +101,16 @@ The **Code Impact Exam** platform has completed all foundational and advanced de
   - `.data/submissions.json`: Stores candidate submissions, answers, and rubric grades.
 - **Environment:** Node.js development server (`NODE_ENV !== 'production'`).
 
-### 3.2 Production Mode (Ready for Deployment)
-- **Engine:** Supabase PostgreSQL with Row-Level Security (RLS).
+### 3.2 Supabase Client Infrastructure (Initialized) & Production Schema (Pending Migration)
+- **Client Packages:** `@supabase/supabase-js` (`^2.119.2`) and `@supabase/ssr` (`^0.12.7`) installed.
+- **SSR Helpers (`src/utils/supabase/`):**
+  - `config.ts`: Non-secret environment configuration validation (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`).
+  - `client.ts`: Reusable browser client (`createBrowserClient` with singleton caching) for Client Components.
+  - `server.ts`: Per-request Next.js 15 async server client (`createServerClient` with `await cookies()` `getAll`/`setAll`).
+  - `health.ts` + `src/app/api/health/supabase/route.ts` (`GET /api/health/supabase`): Safe 4-stage connection verifier distinguishing configuration detection, client initialization, live service reachability, and table query execution without creating tables or exposing secrets.
+- **Middleware Decision:** Preserved `src/middleware.ts` strictly for the existing instructor access-key guard; Supabase Auth and session-refresh middleware are not used.
+- **Live Verification Status:** Verified against the configured Supabase project (`service_reachable_no_tables` — configuration detected, client initialized, Supabase service reachable, `databaseQueryExecuted: false` with `PGRST205` because no schema tables have been created yet).
+- **Production Engine (Planned Migration):** Supabase PostgreSQL with Row-Level Security (RLS).
 - **Migration:** `supabase/migrations/20261124000001_initial_schema.sql`.
 - **Tables Defined:**
   - `exams` (id, title, duration, marks, passing_percentage, status, timestamps)
@@ -111,11 +129,11 @@ The **Code Impact Exam** platform has completed all foundational and advanced de
 
 | Metric | Result | Target | Status |
 |---|---|---|---|
-| **Vitest Test Suites** | 7 / 7 suites passed | 7 suites | ✅ 100% Pass |
-| **Individual Unit Tests** | 68 / 68 tests passed | 68 tests | ✅ 100% Pass |
+| **Vitest Test Suites** | 12 / 12 suites passed | 12 suites | ✅ 100% Pass |
+| **Individual Unit Tests** | 103 / 103 tests passed | 103 tests | ✅ 100% Pass |
 | **TypeScript Typecheck** | 0 errors (`tsc --noEmit`) | 0 errors | ✅ 100% Clean |
-| **Next.js Production Build** | Compiled in 1.5s (17/17 routes) | 17 routes | ✅ 100% Clean |
-| **Known Bugs** | 0 known defects | 0 defects | ✅ Verified Clean |
+| **Next.js Production Build** | Compiled cleanly (21 routes + Middleware) | All routes | ✅ 100% Clean |
+| **Live Security & Preview Audit** | 10 / 10 live HTTP & headless Chromium checks passed | All checks | ✅ Verified Clean |
 
 ---
 
@@ -125,9 +143,9 @@ The **Code Impact Exam** platform has completed all foundational and advanced de
    - Cohort-level performance dashboards (item difficulty index, discrimination index, most frequently missed concepts).
 2. **Priority 5 — Cloud Database Deployment (When Ready to Ship to Vercel):**
    - Apply `supabase/migrations/20261124000001_initial_schema.sql` to live hosted Supabase instance.
-   - Configure Supabase environment variables in Vercel.
+   - Configure Supabase environment variables and `INSTRUCTOR_ACCESS_KEY` in Vercel.
 3. **Multi-Instructor Authentication (Optional Future):**
-   - Transition instructor portal from simple password authentication to Supabase Auth if multiple instructor accounts are required.
+   - Transition instructor portal from single server-configured access-key authentication to Supabase Auth if multiple instructor accounts are required.
 
 ---
 
@@ -136,12 +154,12 @@ The **Code Impact Exam** platform has completed all foundational and advanced de
 All technical and architectural documentation is organized cleanly in root and `docs/`:
 - [README.md](README.md) — Developer onboarding & local environment setup.
 - [AGENTS.md](AGENTS.md) — Operational guidelines and session protocols for AI coding agents.
-- [DECISIONS.md](DECISIONS.md) — Permanent record of 21 ratified architectural decisions.
+- [DECISIONS.md](DECISIONS.md) — Permanent record of 26 ratified architectural decisions.
 - [PROGRESS.md](PROGRESS.md) — Chronological milestone tracker and test results.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System design, two-phase grading lifecycle, and security model.
 - [docs/DATABASE.md](docs/DATABASE.md) — Dual persistence architecture: local file store and Supabase schema.
 - [docs/API-REFERENCE.md](docs/API-REFERENCE.md) — Complete REST API reference, request/response formats, and security rules.
-- [docs/EXAMINATION-BLUEPRINT.md](docs/EXAMINATION-BLUEPRINT.md) — 54 questions, 7 sections, 100 marks, and timing specifications.
-- [docs/CURRICULUM-COVERAGE.md](docs/CURRICULUM-COVERAGE.md) — 112 concepts mapped to syllabus notes and question IDs.
+- [docs/EXAMINATION-BLUEPRINT.md](docs/EXAMINATION-BLUEPRINT.md) — 60-minute / 100-mark exam blueprint (30 objective Qs / 70m / ~35 min + 5 practicals / 30m / ~25 min).
+- [docs/CURRICULUM-COVERAGE.md](docs/CURRICULUM-COVERAGE.md) — Active exam vs. reusable bank curriculum traceability across all 18 `notes/` files.
 - [docs/CURRICULUM-INVENTORY.md](docs/CURRICULUM-INVENTORY.md) — 18-lesson curriculum inventory and pedagogical boundaries.
 - [docs/UI-UX-GUIDELINES.md](docs/UI-UX-GUIDELINES.md) — Design tokens, color system, typography, and component standards.

@@ -1,203 +1,158 @@
 # Code Impact Exam — Examination Blueprint
-**Authoritative Architectural Blueprint: Reconciled Timing, Question Taxonomy & 100-Mark Specification**
+**Authoritative Architectural Blueprint: 60-Minute / 100-Mark Examination Specification**
 
 ---
 
 ## 1. Executive Summary & Brand Compliance
 
-This document establishes the master architectural blueprint for the **Code Impact Exam** platform. It provides the definitive examination structure, question taxonomy, section distribution, timing model, and deterministic scoring rules for assessing frontend engineering candidates across HTML (Days 00–04) and CSS (Days 05–15).
+This document establishes the master architectural blueprint for the **Code Impact Exam** (`exam-html-css-foundations`). Designed specifically as the students' **first introductory frontend examination**, the paper totals **exactly 100 marks** across **35 active questions** in **60 minutes**:
+- **Objective Sections (Sections 1–6):** **30 selected questions | 70 marks | ~35 minutes** (~31.4 min active beginner solving + ~3.6 min review buffer).
+- **Practical Coding Section (Section 7):** **5 beginner concept-based coding challenges | 30 marks | ~25 minutes** (`5 + 6 + 6 + 6 + 7 = 30 marks`).
+
+All **59 curated bank items** remain in `src/data/sample-questions.ts` (`status: 'approved'`), clearly partitioned via `src/data/exam-blueprint.ts` between the 35 active examination items, 21 reusable excluded objective items, and 3 replaced legacy practicals.
 
 > **Brand Rule:** The official brand is strictly **Code Impact**. The phrase "Code Impact Academy" must never appear in examinations, questions, rubrics, UI, or generated performance reports.
 
 ---
 
-## 2. Reconciled Examination Structure: One Comprehensive Examination
+## 2. Active 60-Minute / 100-Mark Examination Structure
 
-### 2.1 Confirmation of Core Parameters
-- **Paper Format:** One unified examination organized into **7 dynamically managed sections**.
+### 2.1 Core Examination Parameters
+- **Paper Format:** One unified examination organized into **7 dynamically managed sections** (`src/data/exam-blueprint.ts`).
 - **Navigation:** Free, bidirectional candidate navigation across all questions and sections until submission.
-- **Total Questions:** Exactly **54 questions**.
-- **Total Marks:** Exactly **100 marks** (100.0% clean scale).
-- **Allocated Examination Duration:** Exactly **110 minutes** (1 Hour 50 Minutes).
-- **Practical Challenges:** Exactly **3 challenges** (5 marks each = 15 marks), manually evaluated by instructors via predefined rubrics inside a sandboxed live preview.
+- **Total Examination Duration:** **60 minutes** (`ACTIVE_EXAM_DURATION_MINUTES = 60`).
+- **Objective Allocation (Sections 1–6):** **30 questions** | **70 marks** | **~35 minutes**.
+- **Practical Allocation (Section 7):** **5 concept-based challenges** | **30 marks** | **~25 minutes**.
+- **Grand Total:** **35 questions** | **100 marks** | **60 minutes**.
+- **Reusable / Replaced Question Bank:** **21 unused objective questions** + **3 retired legacy practicals** (`HTML-D04-S01-001`, `CSS-D12-S02-001`, `CSS-D09-S01-001`) preserved in `SAMPLE_QUESTIONS` for backward compatibility and custom instructor quizzes.
 
 ---
 
-## 3. Reconciled Timing Model
+## 3. Reconciled Timing & Marks Model
 
-The examination timing model has been mathematically reconciled to eliminate ambiguity between item-level solving times, section-level pacing targets, and candidate review buffers.
+### 3.1 Section-Wise Breakdown (Sections 1–7)
 
-### 3.1 Two Explicit Timing Metrics
-1. **Raw Active Solving Time (86.25 minutes):** The time a prepared candidate actively spends reading, analyzing, calculating, or typing code for each question.
-   - **16 Easy Questions (Recall & Basic Syntax):** 45 seconds (0.75 min) each = **12.0 minutes**.
-   - **24 Medium Questions (Predict Output, Box Model Math, Matching):** 75 seconds (1.25 min) each = **30.0 minutes**.
-   - **11 Hard Analytical Questions (Cascade Debugging, Multi-Axis Flexbox):** 105 seconds (1.75 min) each = **19.25 minutes**.
-   - **3 Practical Challenges (Dual Code Editors & Live Preview):** 8 min (Form) + 8 min (Grid) + 9 min (Flexbox) = **25.0 minutes**.
-   - **Active Solving Subtotal:** **86.25 minutes (~86 minutes)**.
-2. **Reading, Orientation & Review Buffers (23.75 minutes):**
-   - **Section Orientation & Reading Buffer:** Reading section-specific instructions and transitioning between sections: ~1 minute per section × 7 sections = **7.0 minutes**.
-   - **Section Internal Verification:** Quick review of answered questions before navigating to next section: ~1 minute per section × 7 sections = **7.0 minutes**.
-   - **Final Global Review & Confirmation Buffer:** Revisiting flagged items across the entire paper and confirming final submission = **9.75 minutes (~10 minutes)**.
-   - **Buffer Subtotal:** **23.75 minutes (~24 minutes)**.
-3. **Total Examination Allocated Time:**
-   - $86.25 \text{ min (Active Solving)} + 23.75 \text{ min (Buffer)} = \mathbf{110.0 \text{ minutes}}$.
-
-### 3.2 Reconciled Section Pacing & Timing Table
-
-```
-┌────────┬──────────────────────────────────┬─────┬───────────┬────────────────┬────────────────────────┐
-│ Sec #  │ Section Title                    │ Qs  │ Marks     │ Active Solving │ Recommended Section    │
-│        │                                  │     │           │ Time           │ Pacing Target          │
-├────────┼──────────────────────────────────┼─────┼───────────┼────────────────┼────────────────────────┤
-│ Sec 1  │ HTML Fundamentals                │  8  │ 13 Marks  │    8.5 min     │         11 min         │
-│ Sec 2  │ HTML Semantics & Forms           │  8  │ 14 Marks  │    9.0 min     │         12 min         │
-│ Sec 3  │ CSS Foundations & Selectors      │  7  │ 11 Marks  │    7.75 min    │         10 min         │
-│ Sec 4  │ Box Model & Display Mechanics    │  8  │ 14 Marks  │   10.0 min     │         13 min         │
-│ Sec 5  │ CSS Layout Systems (Flex & Grid) │ 10  │ 18 Marks  │   13.0 min     │         17 min         │
-│ Sec 6  │ Positioning, Pseudo-Classes, Mod │ 10  │ 15 Marks  │   13.0 min     │         17 min         │
-│ Sec 7  │ Practical Coding Challenges      │  3  │ 15 Marks  │   25.0 min     │         25 min         │
-├────────┼──────────────────────────────────┼─────┼───────────┼────────────────┼────────────────────────┤
-│ Buffer │ Final Global Review & Submit     │  —  │    —      │      —         │          5 min         │
-├────────┼──────────────────────────────────┼─────┼───────────┼────────────────┼────────────────────────┤
-│ TOTALS │ 7 Dynamic Sections               │ 54  │ 100 Marks │  ~86.25 min    │        110 min         │
-└────────┴──────────────────────────────────┴─────┴───────────┴────────────────┴────────────────────────┘
+```text
+┌────────┬────────────────────────────────────────────┬─────┬──────────┬─────────────────┬─────────────────┐
+│ Sec #  │ Section Title                              │ Qs  │ Marks    │ Active Solving  │ Paced Target    │
+├────────┼────────────────────────────────────────────┼─────┼──────────┼─────────────────┼─────────────────┤
+│ Sec 1  │ HTML Fundamentals                          │  5  │ 10 Marks │  315s (5.25m)   │     6.00 min    │
+│ Sec 2  │ HTML Semantics & Forms                     │  4  │ 11 Marks │  270s (4.50m)   │     5.00 min    │
+│ Sec 3  │ CSS Foundations & Selectors                │  4  │ 10 Marks │  240s (4.00m)   │     4.50 min    │
+│ Sec 4  │ Box Model & Display Mechanics              │  5  │ 13 Marks │  330s (5.50m)   │     6.25 min    │
+│ Sec 5  │ CSS Layout Systems (Flex & Grid)           │  6  │ 13 Marks │  355s (5.92m)   │     6.50 min    │
+│ Sec 6  │ Positioning, Pseudo-Classes & Modern CSS   │  6  │ 13 Marks │  375s (6.25m)   │     6.75 min    │
+├────────┼────────────────────────────────────────────┼─────┼──────────┼─────────────────┼─────────────────┤
+│ Obj    │ Objective Subtotal (Sections 1–6)          │ 30  │ 70 Marks │ 1,885s (31.42m) │    35.00 min    │
+│ Sec 7  │ Practical Coding Challenges                │  5  │ 30 Marks │ 1,500s (25.00m) │    25.00 min    │
+├────────┼────────────────────────────────────────────┼─────┼──────────┼─────────────────┼─────────────────┤
+│ TOTALS │ Complete Examination                       │ 35  │ 100 Marks│ 3,385s (56.42m) │    60.00 min    │
+└────────┴────────────────────────────────────────────┴─────┴──────────┴─────────────────┴─────────────────┘
 ```
 
-- **Pacing Guidance:** During the exam, the UI displays the section pacing target to assist candidate time management without enforcing restrictive per-section locks. Candidates maintain complete freedom to navigate between sections.
+- **Objective Buffer:** $31.42 \text{ min active} + ~3.58 \text{ min transition & review} = 35.0 \text{ minutes}$.
+- **Domain Distribution (Full 100-Mark Paper):**
+  - **HTML (Days 00–04):** 9 objective (21m) + 2 practical (11m) = **11 questions | 32 Marks (32.0%)**.
+  - **CSS (Days 05–15):** 21 objective (49m) + 3 practical (19m) = **24 questions | 68 Marks (68.0%)**.
 
 ---
 
-## 4. Question Taxonomy & Interactive Types
+## 4. Question Taxonomy
 
-The examination engine standardizes on **8 supported question types**: 7 existing verified types plus 1 newly approved type (`ordering`).
+### 4.1 Objective Types (30 Questions | 70 Marks)
 
-### 4.1 Taxonomy Matrix
+| # | Question Type | Scoring Model | Count | Marks | Pedagogical Role |
+|---|---|---|:---:|:---:|---|
+| 1 | `predict-output` | Exact match | **10** | 25 | Tracing output: `text-align`, `border-radius`, TRBL shorthand, `inline` sizing, specificity, `flex-direction`, `fr`, `relative`, `:nth-child`, media queries. |
+| 2 | `single-choice` | Exact match | **6** | 8 | Conceptual discrimination: `<!DOCTYPE html>`, `<h1>` hierarchy, `<a>` vs `<button>`, selectors, Flexbox axes, Flexbox vs Grid. |
+| 3 | `find-error` | Exact match | **5** | 13 | Debugging syntax & layout rules: nesting, `for`/`id`, semicolon, `absolute` ancestor, `transition` base rule. |
+| 4 | `multi-select` | All-or-nothing | **3** | 6 | Set classification: `<img>` attributes, block element behaviors, CSS inheritance. |
+| 5 | `code-completion` | Normalized string | **2** | 5 | Active recall: `<legend>` inside `<fieldset>` and `var(--brand-color)`. |
+| 6 | `matching` | Proportional (`k/N`) | **2** | 7 | Relational mapping: semantic HTML landmarks and CSS integration methods. |
+| 7 | `ordering` | Exact sequence | **2** | 6 | Structural ordering: HTML5 document skeleton and 4 Box Model layers. |
+| **Obj** | **Objective Total** | **Deterministic** | **30** | **70** | **Complete conceptual & analytical coverage** |
 
-| # | Type Identifier | Status | Scoring Model | Pedagogical Assessment Purpose |
-|---|---|---|---|---|
-| 1 | `single-choice` | **Preserved ✅** | Exact match (binary 1/0) | Fast, targeted recall of definitions, attribute roles, and syntax rules. |
-| 2 | `multi-select` | **Preserved ✅** | All-or-nothing (full marks or 0) | Comprehensive property sets, element classification (e.g., inline vs block tags). |
-| 3 | `predict-output` | **Preserved ✅** | Exact match (binary 1/0) | Reading code snippets, visual outcome deduction, specificity conflicts, cascade prediction. |
-| 4 | `find-error` | **Preserved ✅** | Exact match (binary 1/0) | Diagnostic debugging: invalid nesting, missing semicolons, improper attribute binding. |
-| 5 | `code-completion` | **Preserved ✅** | Normalized string match | Active recall of exact property names, syntax tokens, and attribute values without hints. |
-| 6 | `matching` | **Preserved ✅** | Proportional (`k/N × marks`) | Relational mapping: pairing properties to axes, tags to semantic roles, units to categories. |
-| 7 | `practical` | **Preserved ✅** | Manual criteria rubric | Full coding implementation in dual HTML/CSS editors with live sandboxed preview. |
-| 8 | `ordering` | **Approved Type ✅** | Exact sequence (all-or-nothing) | **Procedural sequence assessment:** cascade specificity rank, HTML skeleton order, box model layers. |
+### 4.2 Practical Coding Challenges (5 Challenges | 30 Marks | 25 Minutes)
 
-### 4.2 Visual Assessment Stimuli vs. Question Data Types
-- **Visual Stimuli (Diagrams & Wireframes):** Essential for assessing the CSS Box Model, Flexbox axes, and responsive layout wireframes. These are integrated as visual **stimuli** (SVG vector illustrations, code wireframes, or formatted markdown diagrams) within existing question types (`predict-output`, `single-choice`, and `find-error`) rather than creating a redundant `image-identification` question type.
-- **Drag-and-Drop Matching:** Maintained as a UI presentation enhancement for `matching`. The underlying data schema remains `Record<string, string>`.
-- **Drag-and-Drop Ordering:** Standardized as a dedicated question data type (`ordering`) because the underlying canonical and student answers represent an ordered sequence (`string[]`).
+Each practical provides explicit HTML and CSS starter code (`starterHtml` and `starterCss`) inside dual editor tabs with isolated live Browser Preview, clear steps, explicit constraints, and predefined rubric criteria supporting partial credit:
 
----
-
-## 5. Question Bank Status & Authoring Roadmap
-
-To ensure transparent curriculum coverage:
-- **Currently Authored & Approved (20 Questions):** 20 verified questions reside in `src/data/sample-questions.ts`, covered by automated unit tests.
-- **Planned for Milestone R6 Authoring (34 Questions):** 34 planned questions are specified in `CURRICULUM-COVERAGE.md §3` with complete Question IDs, types, sections, marks, target concepts, expected answers, and source notes references.
-- **Curriculum Integrity:** Full 112-concept coverage will be achieved upon authoring and approving the 34 planned questions during Milestone R6.
+| # | ID | Topic & Concept | Source (`notes/`) | Diff | Marks | Est. Time |
+|---|---|---|---|:---:|:---:|:---:|
+| 1 | `HTML-D02-S04-001` | Course Resource Links List (`<ul>`, `<li>`, `<a href>`) | `day-02.md` §4 | easy | **5** | 4 min (240s) |
+| 2 | `HTML-D04-S02-002` | Accessible Email Input (`<label for>`, `<input id required>`, `<button type="submit">`) | `day-04.md` §2 | medium | **6** | 5 min (300s) |
+| 3 | `CSS-D06-S03-003` | Notice Card Box Model (`padding`, `border`, `border-radius`, `margin`) | `day-06-css-box-model.md` §5 | medium | **6** | 5 min (300s) |
+| 4 | `CSS-D09-S04-003` | Centering Buttons with Flexbox (`display: flex`, `justify-content`, `align-items`, `gap`) | `day-09.md` §9 | medium | **6** | 5 min (300s) |
+| 5 | `CSS-D12-S02-002` | Two-Column Grid Layout (`display: grid`, `grid-template-columns: 2fr 1fr`, `gap`) | `day-12.md` Main & Sidebar | medium | **7** | 6 min (360s) |
+| **Sum** | **5 Practical Challenges** | **Manual Instructor Rubric (Partial Credit Supported)** | **Days 02, 04, 06, 09, 12** | **—** | **30** | **25 min (1,500s)** |
 
 ---
 
-## 6. Section Specifications & Question Distribution
+## 5. Section Specifications & Complete Question Roster
 
-### Section 1: HTML Fundamentals (8 Questions, 13 Marks)
-- **Concepts:** Web roles, tags vs elements, attributes, `<!DOCTYPE html>`, document skeleton (`<html>`, `<head>`, `<body>`, `<title>`, `<meta charset>`), headings hierarchy (`<h1>`–`<h6>`), nesting rules, links (`<a>`, `href`, relative paths), images (`<img>`, `src`, `alt`), lists (`<ul>`, `<ol>`, `<li>`).
-- **Composition:** 4 Easy, 3 Medium, 1 Hard (Active solving: ~8.5 min | Pacing target: 11 min)
-- **Questions:**
-  - `HTML-D00-S08-001` (find-error, 2m, Med) — Planned (R6)
-  - `HTML-D00-S13-001` (matching, 3m, Med) — Planned (R6)
-  - `HTML-D01-S02-001` (single-choice, 1m, Easy) — **Approved ✅**
-  - `HTML-D01-S08-001` (single-choice, 2m, Med) — **Approved ✅**
-  - `HTML-D01-S10-001` (ordering, 2m, Hard) — Planned (R6)
-  - `HTML-D02-S01-001` (code-completion, 1m, Easy) — Planned (R6)
-  - `HTML-D02-S03-001` (multi-select, 2m, Easy) — **Approved ✅**
-  - `HTML-D02-S05-001` (predict-output, 1m, Easy) — Planned (R6)
+### Section 1: HTML Fundamentals — 5 Qs | 10 Marks | 315s active (6.0 min paced)
+- `HTML-D00-S08-001` (`find-error`, med, **2m**, 60s)
+- `HTML-D01-S02-001` (`single-choice`, easy, **1m**, 45s)
+- `HTML-D01-S08-001` (`single-choice`, med, **2m**, 60s)
+- `HTML-D01-S10-001` (`ordering`, hard, **3m**, 90s)
+- `HTML-D02-S03-001` (`multi-select`, easy, **2m**, 60s)
 
-### Section 2: HTML Semantics & Forms (8 Questions, 14 Marks)
-- **Concepts:** Landmarks (`<header>`, `<nav>`, `<main>`, `<section>`, `<footer>`, `<div>`), link vs button distinction, `<form>`, `<label>` (`for`/`id` binding), inputs (`text`, `email`), `id` vs `name`, `placeholder`, `required`, `<textarea>`, `<fieldset>`, `<legend>`, `<button type="submit">`.
-- **Composition:** 3 Easy, 4 Medium, 1 Hard (Active solving: ~9.0 min | Pacing target: 12 min)
-- **Questions:**
-  - `HTML-D03-S01-001` (matching, 4m, Med) — **Approved ✅**
-  - `HTML-D03-S07-001` (single-choice, 1m, Easy) — Planned (R6)
-  - `HTML-D03-S08-001` (single-choice, 1m, Easy) — **Approved ✅**
-  - `HTML-D04-S02-001` (find-error, 2m, Med) — **Approved ✅**
-  - `HTML-D04-S04-001` (single-choice, 1m, Med) — Planned (R6)
-  - `HTML-D04-S05-001` (multi-select, 2m, Med) — Planned (R6)
-  - `HTML-D04-S06-001` (find-error, 1m, Easy) — Planned (R6)
-  - `HTML-D04-S09-001` (code-completion, 2m, Hard) — **Approved ✅**
+### Section 2: HTML Semantics & Forms — 4 Qs | 11 Marks | 270s active (5.0 min paced)
+- `HTML-D03-S01-001` (`matching`, med, **4m**, 90s)
+- `HTML-D03-S08-001` (`single-choice`, easy, **1m**, 45s)
+- `HTML-D04-S02-001` (`find-error`, med, **3m**, 75s)
+- `HTML-D04-S09-001` (`code-completion`, med, **3m**, 60s)
 
-### Section 3: CSS Foundations & Selectors (7 Questions, 11 Marks)
-- **Concepts:** CSS syntax, 3 ways to apply CSS (external `<link>`, `<style>`, inline `style`), element vs class (`.`) vs ID (`#`) selectors, fundamental properties (`color`, `background-color`, `font-size`, `font-weight`, `text-align`, `width`, `height`, `border` shorthand).
-- **Composition:** 3 Easy, 3 Medium, 1 Hard (Active solving: ~7.75 min | Pacing target: 10 min)
-- **Questions:**
-  - `CSS-D05-S01-001` (find-error, 2m, Med) — Planned (R6)
-  - `CSS-D05-S02-001` (matching, 3m, Med) — Planned (R6)
-  - `CSS-D05-S03-001` (single-choice, 1m, Easy) — **Approved ✅**
-  - `CSS-D05-S04-001` (code-completion, 1m, Easy) — Planned (R6)
-  - `CSS-D05-S04-002` (predict-output, 1m, Easy) — Planned (R6)
-  - `CSS-D05-R01-001` (single-choice, 1m, Easy) — Planned (R6)
-  - `CSS-D05-R05-001` (predict-output, 2m, Hard) — Planned (R6)
+### Section 3: CSS Foundations & Selectors — 4 Qs | 10 Marks | 240s active (4.5 min paced)
+- `CSS-D05-S01-001` (`find-error`, med, **3m**, 60s)
+- `CSS-D05-S02-001` (`matching`, med, **3m**, 75s)
+- `CSS-D05-S03-001` (`single-choice`, easy, **1m**, 45s)
+- `CSS-D05-R05-001` (`predict-output`, med, **3m**, 60s)
 
-### Section 4: Box Model & Display Mechanics (8 Questions, 14 Marks)
-- **Concepts:** 4 box model layers (Content, Padding, Border, Margin), `border-radius` (px, %, 50% circle, individual corners), padding vs margin distinction, TRBL clockwise shorthands, block vs inline behaviors, `display: block / inline / inline-block`, normal flow, `<br>` anti-pattern.
-- **Composition:** 2 Easy, 4 Medium, 2 Hard (Active solving: ~10.0 min | Pacing target: 13 min)
-- **Questions:**
-  - `CSS-D06-S01-001` (ordering, 2m, Med) — Planned (R6)
-  - `CSS-D06-S03-001` (predict-output, 2m, Med) — **Approved ✅**
-  - `CSS-D06-S05-001` (single-choice, 1m, Easy) — **Approved ✅**
-  - `CSS-D06-S03-002` (predict-output, 2m, Hard) — Planned (R6)
-  - `CSS-D06-S02-001` (code-completion, 2m, Med) — Planned (R6)
-  - `CSS-D07-S04-001` (multi-select, 2m, Med) — **Approved ✅**
-  - `CSS-D07-S05-001` (predict-output, 2m, Hard) — Planned (R6)
-  - `CSS-D07-S06-001` (single-choice, 1m, Easy) — Planned (R6)
+### Section 4: Box Model & Display Mechanics — 5 Qs | 13 Marks | 330s active (6.25 min paced)
+- `CSS-D06-S01-001` (`ordering`, med, **3m**, 75s)
+- `CSS-D06-S03-001` (`predict-output`, med, **2m**, 50s)
+- `CSS-D06-S03-002` (`predict-output`, med, **3m**, 60s)
+- `CSS-D07-S04-001` (`multi-select`, med, **2m**, 70s)
+- `CSS-D07-S05-001` (`predict-output`, hard, **3m**, 75s)
 
-### Section 5: CSS Layout Systems (10 Questions, 18 Marks)
-- **Concepts:** CSS Cascade & source order, specificity hierarchy (`element < class < ID`), inheritance rules, Flexbox container/items, main vs cross axis, `justify-content` (6 values), `align-items` (3 values), `gap`, `flex-wrap`, CSS Grid 2D model, `grid-template-columns`, `fr` unit, Flexbox vs Grid use cases.
-- **Composition:** 2 Easy, 5 Medium, 3 Hard (Active solving: ~13.0 min | Pacing target: 17 min)
-- **Questions:**
-  - `CSS-D08-S03-001` (predict-output, 1m, Easy) — Planned (R6)
-  - `CSS-D08-S04-001` (ordering, 2m, Hard) — Planned (R6)
-  - `CSS-D08-S05-001` (predict-output, 2m, Med) — **Approved ✅**
-  - `CSS-D08-S08-001` (multi-select, 2m, Med) — **Approved ✅**
-  - `CSS-D09-S02-001` (code-completion, 1m, Easy) — Planned (R6)
-  - `CSS-D09-S04-001` (single-choice, 2m, Med) — **Approved ✅**
-  - `CSS-D09-S04-002` (predict-output, 2m, Hard) — Planned (R6)
-  - `CSS-D09-S05-001` (matching, 3m, Med) — Planned (R6)
-  - `CSS-D12-S01-001` (predict-output, 2m, Hard) — Planned (R6)
-  - `CSS-D12-S04-001` (single-choice, 1m, Easy) — Planned (R6)
+### Section 5: CSS Layout Systems (Flex & Grid) — 6 Qs | 13 Marks | 355s active (6.5 min paced)
+- `CSS-D08-S05-001` (`predict-output`, med, **2m**, 60s)
+- `CSS-D08-S08-001` (`multi-select`, med, **2m**, 60s)
+- `CSS-D09-S04-001` (`single-choice`, med, **2m**, 50s)
+- `CSS-D09-S04-002` (`predict-output`, med, **3m**, 65s)
+- `CSS-D12-S01-001` (`predict-output`, med, **3m**, 75s)
+- `CSS-D12-S04-001` (`single-choice`, easy, **1m**, 45s)
 
-### Section 6: Positioning, Pseudo-Classes & Modern CSS (10 Questions, 15 Marks)
-- **Concepts:** `position: static / relative / fixed / sticky / absolute`, `z-index`, offset coordinates, pseudo-classes (`:hover`, `:active`, `:focus`), border vs outline, `:first-child`, `:nth-child`, `@media` queries, `max-width`, viewport meta, transitions (`duration`, `:hover` placement), transforms (`scale`, `translateX`, `rotate`), CSS variables (`--`, `:root`, `var()`).
-- **Composition:** 2 Easy, 5 Medium, 3 Hard (Active solving: ~13.0 min | Pacing target: 17 min)
-- **Questions:**
-  - `CSS-D10-S01-001` (predict-output, 2m, Med) — **Approved ✅**
-  - `CSS-D10-S02-001` (predict-output, 2m, Hard) — Planned (R6)
-  - `CSS-D10-S04-001` (find-error, 2m, Hard) — Planned (R6)
-  - `CSS-D10-S05-001` (predict-output, 2m, Hard) — Planned (R6)
-  - `CSS-D11-S00-001` (single-choice, 2m, Med) — **Approved ✅**
-  - `CSS-D11-S04-001` (predict-output, 2m, Med) — Planned (R6)
-  - `CSS-D13-S02-001` (predict-output, 1m, Easy) — Planned (R6)
-  - `CSS-D14-S02-001` (find-error, 1m, Med) — Planned (R6)
-  - `CSS-D15-S01-001` (find-error, 1m, Easy) — **Approved ✅**
-  - `CSS-D15-S02-001` (code-completion, 1m, Easy) — **Approved ✅**
+### Section 6: Positioning, Pseudo-Classes & Modern Features — 6 Qs | 13 Marks | 375s active (6.75 min paced)
+- `CSS-D10-S02-001` (`predict-output`, med, **2m**, 60s)
+- `CSS-D10-S04-001` (`find-error`, med, **3m**, 75s)
+- `CSS-D11-S04-001` (`predict-output`, med, **3m**, 70s)
+- `CSS-D13-S02-001` (`predict-output`, easy, **1m**, 50s)
+- `CSS-D14-S02-001` (`find-error`, med, **2m**, 60s)
+- `CSS-D15-S02-001` (`code-completion`, med, **2m**, 60s)
 
-### Section 7: Practical Coding Challenges (3 Challenges, 15 Marks)
-- **Challenge 1: Accessible Semantic Contact Form (`HTML-D04-S01-001`, 5 Marks, ~8 min)** — **Approved ✅**
-  - *Rubric:* Proper form wrapping (1m), Name input bound to label via `for`/`id` (1m), Email input with `type="email"` & placeholder (1m), Name field `required` (1m), Valid `<button type="submit">` (1m).
-- **Challenge 2: Responsive CSS Grid Gallery Container (`CSS-D12-S02-001`, 5 Marks, ~8 min)** — **Approved ✅**
-  - *Rubric:* Uses `display: grid` (2m), `grid-template-columns: 1fr 1fr 1fr` equal columns (2m), `gap: 16px` (1m).
-- **Challenge 3: Responsive Flexbox Navigation Header (`CSS-D09-S01-001`, 5 Marks, ~9 min)** — Planned (R6)
-  - *Rubric:* Nav container declares `display: flex` (1m), Main axis alignment with `justify-content: space-between` (2m), Cross axis centering with `align-items: center` (1m), Spacing between links with `gap` (1m).
+### Section 7: Practical Coding Challenges — 5 Challenges | 30 Marks | 1,500s (25.0 min)
+1. `HTML-D02-S04-001` — **5 Marks** (4 min): Unordered list (`<ul>`, `<li>`) of two `<a href>` resource links (`html.html`, `css.html`).
+   - *Rubric:* `<ul>` wrapper (1m), Two `<li>` items (2m), Accurate `href` links & text (2m).
+2. `HTML-D04-S02-002` — **6 Marks** (5 min): Accessible email input & submit button inside `.newsletter-form`.
+   - *Rubric:* `<label for="student-email">` bound to `<input id="student-email">` (2m), `type="email"`, `placeholder="Enter email"`, `required` (2m), `<button type="submit">Subscribe</button>` (2m).
+3. `CSS-D06-S03-003` — **6 Marks** (5 min): Box Model card spacing (`padding`, `border`, `border-radius`, `margin`) on `.notice-card`.
+   - *Rubric:* `padding: 20px` (2m), `border: 2px solid black` (2m), `border-radius: 12px` (1m), `margin: 16px` (1m).
+4. `CSS-D09-S04-003` — **6 Marks** (5 min): Flexbox horizontal + vertical centering with `gap` on `.action-bar`.
+   - *Rubric:* `display: flex` (2m), `justify-content: center` + `align-items: center` (2m), `gap: 16px` (2m).
+5. `CSS-D12-S02-002` — **7 Marks** (6 min): Two-column CSS Grid (`2fr 1fr`) with `gap: 16px` on `.layout`.
+   - *Rubric:* `display: grid` (2m), `grid-template-columns: 2fr 1fr` (3m), `gap: 16px` (2m).
+
+### Reusable / Replaced Question Bank (24 Non-Active Items)
+- **21 Unused Objective Items:** Retained `approved` in `SAMPLE_QUESTIONS` via `UNUSED_QUESTION_BANK_ITEMS`.
+- **3 Replaced Legacy Practicals:** `HTML-D04-S01-001` (too broad full form), `CSS-D09-S01-001` (violated beginner "no complete navbar" boundary), and `CSS-D12-S02-001` (no starter HTML tab scaffolding).
 
 ---
 
-## 7. Mathematical Reconciliation Checklist
+## 6. Mathematical Reconciliation Checklist
 
-- [x] **Exact question count:** $8 + 8 + 7 + 8 + 10 + 10 + 3 = \mathbf{54 \text{ Questions}}$.
-- [x] **Exact marks sum:** $13 + 14 + 11 + 14 + 18 + 15 + 15 = \mathbf{100 \text{ Marks}}$.
-- [x] **Section question counts sum to 54.**
-- [x] **Section marks sum to 100.**
-- [x] **Reconciled Timing:** 86.25 min (active answering) + 14.0 min (section transitions) + 9.75 min (final review) = **110 Minutes**.
-- [x] **Section Pacing Targets:** $11 + 12 + 10 + 13 + 17 + 17 + 25 = 105 \text{ min} + 5 \text{ min final buffer} = \mathbf{110 \text{ Minutes}}$.
+- [x] **Active question count:** $5 + 4 + 4 + 5 + 6 + 6 + 5 = \mathbf{35 \text{ Questions}}$ ($30$ objective $+ 5$ practical) + **24 bank/retired items** = **59 total bank items**.
+- [x] **Exact Objective Marks:** $10 + 11 + 10 + 13 + 13 + 13 = \mathbf{70 \text{ Marks}}$.
+- [x] **Exact Practical Marks:** $5 + 6 + 6 + 6 + 7 = \mathbf{30 \text{ Marks}}$.
+- [x] **Grand Total Marks:** $70 + 30 = \mathbf{100 \text{ Marks}}$.
+- [x] **Total Timing Budget:** $35.0 \text{ min (Objective)} + 25.0 \text{ min (Practical)} = \mathbf{60.0 \text{ Minutes}}$.

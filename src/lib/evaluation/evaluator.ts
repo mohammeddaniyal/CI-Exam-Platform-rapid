@@ -1,11 +1,54 @@
 import {
   Question,
+  PracticalCriterion,
   StudentAnswer,
   QuestionEvaluationResult,
   SubmissionEvaluationReport,
   QuestionDomain
 } from '../../types/question';
 import { PracticalGradeRecord, ExamSection } from '../../types/exam';
+
+function isPracticalValueEmpty(value: StudentAnswer['value']): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  if (!('html' in value || 'css' in value)) {
+    return Object.keys(value).length === 0;
+  }
+  const html = String((value as { html?: string }).html || '').trim();
+  const css = String((value as { css?: string }).css || '').trim();
+  return !html && !css;
+}
+
+function isStudentAnswerEmpty(answer?: StudentAnswer): boolean {
+  if (!answer || answer.value === undefined || answer.value === null || answer.value === '') {
+    return true;
+  }
+  if (Array.isArray(answer.value)) {
+    return answer.value.length === 0;
+  }
+  return isPracticalValueEmpty(answer.value);
+}
+
+function scorePracticalCriteria(
+  criteriaList: PracticalCriterion[],
+  criteriaAwardMap: Record<string, number>,
+  marksAvailable: number
+) {
+  let totalAwarded = 0;
+  const criterionResults = criteriaList.map(c => {
+    const awarded = Math.min(c.marks, Math.max(0, criteriaAwardMap[c.id] ?? 0));
+    totalAwarded += awarded;
+    return {
+      criterionId: c.id,
+      description: c.description,
+      marksAwarded: awarded,
+      maxMarks: c.marks
+    };
+  });
+  totalAwarded = Math.min(marksAvailable, totalAwarded);
+  return { totalAwarded, criterionResults };
+}
 
 /**
  * Normalizes text for code completion and predicted output string comparisons.
@@ -36,26 +79,84 @@ export function evaluateAnswer(
   const isPractical = question.type === 'practical';
   const gradingType: 'auto' | 'manual' = isPractical ? 'manual' : 'auto';
 
-  // If unanswered
-  if (!answer || answer.value === undefined || answer.value === null || answer.value === '') {
+  // Handle unanswered / empty submissions cleanly while preserving manual review gate for practicals
+  if (!answer || answer.value === undefined || answer.value === null || answer.value === '' || isPracticalValueEmpty(answer.value)) {
+    if (!isPractical) {
+      return {
+        questionId: question.id,
+        type: question.type,
+        domain: question.domain,
+        topic: question.topic,
+        concept: question.concept,
+        gradingType,
+        marksAvailable,
+        marksAwarded: 0,
+        autoMarksAwarded: 0,
+        manualMarksAwarded: 0,
+        isCorrect: false,
+        isPartiallyCorrect: false,
+        isPendingReview: false,
+        studentAnswer: null,
+        correctAnswer: question.correctAnswer,
+        explanation: question.explanation,
+        evaluationNotes: 'Question was left unanswered.'
+      };
+    }
+
+    const criteriaList = question.practicalCriteria || [];
+    if (practicalGrade) {
+      const { totalAwarded, criterionResults } = scorePracticalCriteria(
+        criteriaList,
+        practicalGrade.criteriaMarks || {},
+        marksAvailable
+      );
+      return {
+        questionId: question.id,
+        type: question.type,
+        domain: question.domain,
+        topic: question.topic,
+        concept: question.concept,
+        gradingType: 'manual',
+        marksAvailable,
+        marksAwarded: totalAwarded,
+        autoMarksAwarded: 0,
+        manualMarksAwarded: totalAwarded,
+        isCorrect: totalAwarded === marksAvailable,
+        isPartiallyCorrect: totalAwarded > 0 && totalAwarded < marksAvailable,
+        isPendingReview: false,
+        studentAnswer: null,
+        correctAnswer: 'Evaluated against practical rubric criteria by instructor.',
+        explanation: question.explanation,
+        instructorFeedback: practicalGrade.feedback,
+        criterionResults,
+        evaluationNotes: `Unattempted practical challenge reviewed: ${totalAwarded} of ${marksAvailable} marks awarded.`
+      };
+    }
+
     return {
       questionId: question.id,
       type: question.type,
       domain: question.domain,
       topic: question.topic,
       concept: question.concept,
-      gradingType,
+      gradingType: 'manual',
       marksAvailable,
       marksAwarded: 0,
       autoMarksAwarded: 0,
       manualMarksAwarded: 0,
       isCorrect: false,
       isPartiallyCorrect: false,
-      isPendingReview: false,
+      isPendingReview: true,
       studentAnswer: null,
-      correctAnswer: question.correctAnswer,
+      correctAnswer: 'Pending instructor review for unattempted practical challenge.',
       explanation: question.explanation,
-      evaluationNotes: 'Question was left unanswered.'
+      criterionResults: criteriaList.map(c => ({
+        criterionId: c.id,
+        description: c.description,
+        marksAwarded: 0,
+        maxMarks: c.marks
+      })),
+      evaluationNotes: 'Practical challenge left unattempted; awaiting instructor confirmation.'
     };
   }
 
@@ -324,21 +425,11 @@ export function evaluateAnswer(
       const criteriaList = question.practicalCriteria || [];
 
       if (effectiveGrade) {
-        const criteriaAwardMap = effectiveGrade.criteriaMarks || {};
-        let totalAwarded = 0;
-        const criterionResults = criteriaList.map(c => {
-          const awarded = Math.min(c.marks, Math.max(0, criteriaAwardMap[c.id] ?? 0));
-          totalAwarded += awarded;
-          return {
-            criterionId: c.id,
-            description: c.description,
-            marksAwarded: awarded,
-            maxMarks: c.marks
-          };
-        });
-
-        // Cap awarded marks by total question marks
-        totalAwarded = Math.min(marksAvailable, totalAwarded);
+        const { totalAwarded, criterionResults } = scorePracticalCriteria(
+          criteriaList,
+          effectiveGrade.criteriaMarks || {},
+          marksAvailable
+        );
         const isCorrect = totalAwarded === marksAvailable;
         const isPartiallyCorrect = totalAwarded > 0 && !isCorrect;
 
@@ -455,9 +546,14 @@ export function evaluateSubmission(
     autoMarksObtained += result.autoMarksAwarded;
     manualMarksObtained += result.manualMarksAwarded;
 
+    const isAnswerEmpty = isStudentAnswerEmpty(a);
+
     if (result.isPendingReview) {
       pendingCount++;
-    } else if (!a || a.value === undefined || a.value === null || a.value === '') {
+      if (isAnswerEmpty) {
+        unansweredCount++;
+      }
+    } else if (isAnswerEmpty) {
       unansweredCount++;
     } else if (result.isCorrect) {
       correctCount++;
@@ -538,12 +634,46 @@ export function evaluateSubmission(
       let secAvailable = 0;
       let secObtained = 0;
       let count = 0;
+      let attempted = 0;
+      let unanswered = 0;
+      let correct = 0;
+      let incorrect = 0;
+      let partial = 0;
+      let pending = 0;
+      let hasPractical = false;
+
       for (const qId of sec.questionIds) {
         const qr = qResultMap.get(qId);
         if (qr) {
           count++;
           secAvailable += qr.marksAvailable;
           secObtained += qr.marksAwarded;
+          if (qr.type === 'practical') {
+            hasPractical = true;
+          }
+
+          const a = answerMap.get(qId);
+          const isAnswerEmpty = isStudentAnswerEmpty(a);
+
+          if (qr.isPendingReview) {
+            pending++;
+            if (!isAnswerEmpty) {
+              attempted++;
+            } else {
+              unanswered++;
+            }
+          } else if (isAnswerEmpty) {
+            unanswered++;
+          } else {
+            attempted++;
+            if (qr.isCorrect) {
+              correct++;
+            } else if (qr.isPartiallyCorrect) {
+              partial++;
+            } else {
+              incorrect++;
+            }
+          }
         }
       }
       const secPct = secAvailable > 0 ? Math.round((secObtained / secAvailable) * 1000) / 10 : 0;
@@ -551,13 +681,26 @@ export function evaluateSubmission(
         sectionId: sec.id,
         title: sec.title,
         order: sec.order,
+        totalQuestions: count,
         questionsCount: count,
+        attemptedCount: attempted,
+        unansweredCount: unanswered,
+        correctCount: correct,
+        incorrectCount: incorrect,
+        partiallyCorrectCount: partial,
+        pendingCount: pending,
         marksAvailable: secAvailable,
         marksObtained: Math.round(secObtained * 100) / 100,
-        percentage: secPct
+        marksAwarded: Math.round(secObtained * 100) / 100,
+        percentage: secPct,
+        isPractical: hasPractical
       };
     }
   }
+
+  const sectionSummaries = sectionBreakdown
+    ? Object.values(sectionBreakdown).sort((a, b) => a.order - b.order)
+    : [];
 
   return {
     submissionId: meta.submissionId,
@@ -584,6 +727,7 @@ export function evaluateSubmission(
     },
     topicBreakdown,
     sectionBreakdown,
+    sectionSummaries,
     strengths,
     weakAreas,
     recommendations

@@ -3,17 +3,20 @@
 @tailwind utilities;
 
 :root {
-  --primary: #2563EB;
-  --primary-hover: #1D4ED8;
-  --background: #FAFAFA;
+  --brand-navy: #05192F;
+  --brand-orange: #FF5800;
+  --brand-steel: #005075;
+  --primary: #FF5800;
+  --primary-hover: #E04D00;
+  --background: #F8FAFC;
   --surface: #FFFFFF;
-  --border: #E5E7EB;
-  --text-primary: #111827;
-  --text-secondary: #6B7280;
-  --text-muted: #9CA3AF;
-  --success: #16A34A;
+  --border: #E2E8F0;
+  --text-primary: #0F172A;
+  --text-secondary: #334155;
+  --text-muted: #64748B;
+  --success: #10B981;
   --warning: #F59E0B;
-  --error: #DC2626;
+  --error: #EF4444;
 }
 
 body {
@@ -24,7 +27,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Custom scrollbar for clean distraction-free UI */
+/* Custom scrollbars for clean code blocks and preview panels */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -38,4 +41,13 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #94A3B8;
+}
+
+/* Code block scrollbars */
+.dark-scrollbar::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 3px;
+}
+.dark-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #475569;
 }

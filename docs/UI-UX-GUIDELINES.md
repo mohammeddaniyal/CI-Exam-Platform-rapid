@@ -18,16 +18,19 @@
 
 ## 2. Design Tokens & Color Palette
 
-### 2.1 Primary & Neutral Palette
+### 2.1 Brand Identity & Primary Palette
 
 | Token | Hex Value | Usage |
 |---|---|---|
-| `--primary` | `#2563EB` (Blue 600) | Primary actions, active question tabs, primary links |
-| `--primary-hover` | `#1D4ED8` (Blue 700) | Hover state for primary buttons |
+| `--brand-navy` | `#05192F` (Prussian Navy) | Dark headers, hero cards, prominent titles, primary brand ground |
+| `--brand-orange` | `#FF5800` (Electric Impact Orange) | Primary CTA buttons, active accents, key brand highlights, pass indicators |
+| `--brand-steel` | `#005075` (Oceanic Steel) | Secondary action buttons, section badges, technical indicators, audit borders |
+| `--primary` | `#FF5800` (Impact Orange) | Primary actions, interactive highlights |
+| `--primary-hover` | `#E04D00` (Deep Orange) | Hover state for primary buttons |
 | `--background` | `#FAFAFA` (Zinc 50) | Main application background |
 | `--surface` | `#FFFFFF` (White) | Cards, panels, dialog surfaces |
 | `--border` | `#E5E7EB` (Gray 200) | Card dividers, input borders, question separators |
-| `--text-primary` | `#111827` (Gray 900) | Headings, primary question statements, active text |
+| `--text-primary` | `#05192F` (Navy 950) | Headings, primary question statements, active text |
 | `--text-secondary`| `#4B5563` (Gray 600) | Instructions, metadata, secondary labels |
 | `--text-muted` | `#9CA3AF` (Gray 400) | Inactive indicators, placeholders |
 
