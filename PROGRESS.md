@@ -20,6 +20,7 @@ This document records the chronological development history, completed engineeri
 | **Five Practical Challenges Redesign** | Designed & implemented 5 beginner practicals (30m, 25m) + reconciled objective to 70m (100 marks total) | ✅ **COMPLETED** |
 | **Supabase Initial Client Setup** | Installed `@supabase/supabase-js` & `@supabase/ssr`, added `src/utils/supabase/` helpers, `GET /api/health/supabase`, and `.env.example` placeholders | ✅ **COMPLETED** |
 | **Preview Fix, Instructor Auth & Seed Cleanup** | Synchronous sandboxed HTML/CSS live preview, server-verified `ci_instructor_auth`, and 3-scenario seed replacement | ✅ **COMPLETED** |
+| **Official Instructor Identity & PDF Signature** | Embedded exact `signature.png` (3:2 ratio) and Mohammed Daniyal authorization block in Student & Instructor PDFs | ✅ **COMPLETED** |
 | **Priority 4** | Advanced Cohort Analytics (Item difficulty index, discrimination index) | ⏳ Backlog |
 | **Priority 5** | Cloud Database Migration to Live Supabase Instance (When deploying to Vercel) | Planned |
 
@@ -146,11 +147,16 @@ This document records the chronological development history, completed engineeri
 - **Server-Verified Instructor Portal Auth:** Added `src/lib/security/instructor-auth.ts`, `POST/GET/DELETE /api/instructor/auth`, `src/app/instructor/login/page.tsx`, `src/components/instructor/sign-out-button.tsx`, `src/middleware.ts`, and `(portal)/layout.tsx` using constant-time SHA-256 key verification, key-epoch HMAC-SHA256 `HttpOnly` cookies, and IP brute-force rate limiting (`429`). Protected all `/instructor/**` routes and instructor API endpoints (`401`), scoped `GET /api/submissions/[id]` against answer/score leaks, failed closed (`503`) in production when unset, and updated `.env.example`.
 - **Clean 3-Scenario Development Dataset:** Refactored `src/lib/testing/dev-scenarios.ts`, `scripts/seed-test-db.ts`, and `scripts/verify-testing-workflow.ts` to replace polluted fixtures with strictly 3 intentional test cases (Scenario A Completed Student `91/100`, Scenario B Pending Practical Evaluation `Auto 41/70` with 5 unanswered objective items, and Scenario C Mixed Performance `55/100` partial practicals).
 
+### Official Instructor Identity & PDF Signature Integration ✅
+- **Authentic Signatory Block:** Added `OFFICIAL_INSTRUCTOR_IDENTITY` (`Mohammed Daniyal`, `Lead Instructor & Examination Coordinator`, `Code Impact`) and shared `addAuthorizationSection()` in `src/lib/pdf/report-generator.ts` rendered cleanly across both Student Performance Scorecards and Instructor Audit Sheets.
+- **Unmodified Handwritten Signature (`signature.png`):** Loaded `signature.png` directly with native IHDR pixel dimension parsing (`1536x1024`, aspect ratio `1.5:1`), lossless `FAST` PNG embedding, matched card background fill (`#FDFFFF`), clean baseline divider, `outputFileTracingIncludes` in `next.config.js`, and fixed Page 1 examination title wrapping.
+- **Automated Verification (`tests/pdf-authorization.test.ts`):** Added 3 tests verifying raw `signature.png` integrity/dimensions, exact authorization text, and zero prohibited labels across both PDF generators (`testTimeout: 15000` in `vitest.config.mjs`).
+
 ---
 
 ## 3. Automated Test Verification Results
 
-All 103 unit, integration, security, and lifecycle tests pass:
+All 106 unit, integration, security, and lifecycle tests pass:
 - `tests/question-engine.test.ts`: **31 passed**
 - `tests/credentials.test.ts`: **16 passed**
 - `tests/supabase-setup.test.ts`: **12 passed**
@@ -160,9 +166,10 @@ All 103 unit, integration, security, and lifecycle tests pass:
 - `tests/evaluation-reporting.test.ts`: **6 passed**
 - `tests/instructor-auth.test.ts`: **5 passed**
 - `tests/exam-workflow.test.ts`: **5 passed**
+- `tests/pdf-authorization.test.ts`: **3 passed**
 - `tests/seed-scenarios.test.ts`: **2 passed**
 - `tests/submission-flow.test.ts`: **1 passed**
 - `tests/lifecycle.test.ts`: **1 passed** (End-to-End full lifecycle)
-- **Total: 103 passed (0 failures across 12 test suites)**
+- **Total: 106 passed (0 failures across 13 test suites)**
 - **TypeScript Typecheck:** 0 errors (`tsc --noEmit`)
 - **Next.js Production Build:** 21 routes + Middleware compiled cleanly

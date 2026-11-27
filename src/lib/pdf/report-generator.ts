@@ -22,6 +22,37 @@ const PAGE_WIDTH = 210;  // A4 width in mm
 const MARGIN = 15;
 const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
 
+export const OFFICIAL_INSTRUCTOR_IDENTITY = {
+  name: 'Mohammed Daniyal',
+  designation: 'Lead Instructor & Examination Coordinator',
+  organization: 'Code Impact',
+} as const;
+
+export interface SignatureAsset {
+  dataUri: string;
+  widthPx: number;
+  heightPx: number;
+  aspectRatio: number;
+}
+
+function readPngDimensions(buffer: Buffer): { width: number; height: number } {
+  const isPng =
+    buffer.length >= 24 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47;
+  if (!isPng) {
+    throw new Error('Official signature file signature.png is not a valid PNG image.');
+  }
+  const width = buffer.readUInt32BE(16);
+  const height = buffer.readUInt32BE(20);
+  if (width <= 0 || height <= 0) {
+    throw new Error('Official signature file signature.png has invalid PNG dimensions.');
+  }
+  return { width, height };
+}
+
 // Cache logo base64 in memory
 let cachedLogoBase64: string | null = null;
 function getLogoBase64(): string | null {
@@ -35,6 +66,29 @@ function getLogoBase64(): string | null {
     }
   } catch {
     // Fallback if filesystem read is unavailable
+  }
+  return null;
+}
+
+// Cache official untouched handwritten signature.png asset and its native pixel dimensions
+let cachedSignatureAsset: SignatureAsset | null = null;
+export function getSignatureAsset(): SignatureAsset | null {
+  if (cachedSignatureAsset) return cachedSignatureAsset;
+  try {
+    const signaturePath = path.resolve(process.cwd(), 'signature.png');
+    if (fs.existsSync(signaturePath)) {
+      const buffer = fs.readFileSync(signaturePath);
+      const { width, height } = readPngDimensions(buffer);
+      cachedSignatureAsset = {
+        dataUri: `data:image/png;base64,${buffer.toString('base64')}`,
+        widthPx: width,
+        heightPx: height,
+        aspectRatio: width / height,
+      };
+      return cachedSignatureAsset;
+    }
+  } catch {
+    // Graceful fallback if asset cannot be read in restricted runtime
   }
   return null;
 }
@@ -107,6 +161,111 @@ function checkPageBreak(doc: jsPDF, currentY: number, neededSpace: number): numb
 }
 
 /**
+ * Renders the final Authorization Block consistently across all generated PDF reports.
+ * Embeds the exact, unmodified signature.png at its native aspect ratio.
+ */
+function addAuthorizationSection(
+  doc: jsPDF,
+  currentY: number,
+  meta: { studentReference?: string; issuedDate?: string }
+): number {
+  const blockHeight = 45;
+  let y = currentY + 3;
+  y = checkPageBreak(doc, y, blockHeight + 2);
+
+  // Outer card background tuned to signature canvas white point so no seam appears in print
+  doc.setFillColor(253, 255, 255);
+  doc.setDrawColor(226, 232, 240); // #E2E8F0
+  doc.setLineWidth(0.4);
+  doc.rect(MARGIN, y, CONTENT_WIDTH, blockHeight, 'FD');
+
+  // Subtle Navy accent bar
+  doc.setFillColor(5, 25, 47); // #05192F
+  doc.rect(MARGIN, y, 2.2, blockHeight, 'F');
+
+  // Section header label
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(0, 80, 117); // #005075
+  doc.text('Authorized By', MARGIN + 7, y + 6);
+
+  // Render exact untouched signature.png preserving natural proportions (e.g., 1536x1024 -> 3:2)
+  const signature = getSignatureAsset();
+  const sigMaxHeight = 19; // mm — sized cleanly for clear printed legibility without distortion
+  const sigY = y + 7.5;
+  const sigX = MARGIN + 7;
+
+  if (signature) {
+    const sigWidth = Number((sigMaxHeight * signature.aspectRatio).toFixed(2));
+    doc.addImage(
+      signature.dataUri,
+      'PNG',
+      sigX,
+      sigY,
+      sigWidth,
+      sigMaxHeight,
+      'official-signature',
+      'FAST'
+    );
+  }
+
+  // Baseline rule beneath the signature
+  const ruleY = sigY + sigMaxHeight + 0.5;
+  doc.setDrawColor(203, 213, 225); // slate-300
+  doc.setLineWidth(0.35);
+  doc.line(MARGIN + 7, ruleY, MARGIN + 88, ruleY);
+
+  // Instructor Name immediately below signature
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(5, 25, 47); // #05192F
+  doc.text(OFFICIAL_INSTRUCTOR_IDENTITY.name, MARGIN + 7, ruleY + 4.5);
+
+  // Official Designation
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(51, 65, 85); // slate-700
+  doc.text(OFFICIAL_INSTRUCTOR_IDENTITY.designation, MARGIN + 7, ruleY + 9);
+
+  // Issuing Organization
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(255, 88, 0); // #FF5800
+  doc.text(OFFICIAL_INSTRUCTOR_IDENTITY.organization, MARGIN + 7, ruleY + 13.5);
+
+  // Right-aligned official verification metadata (strictly from report facts)
+  const rightX = PAGE_WIDTH - MARGIN - 6;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text('ISSUING ORGANIZATION', rightX, y + 10, { align: 'right' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(5, 25, 47);
+  doc.text(OFFICIAL_INSTRUCTOR_IDENTITY.organization, rightX, y + 15, { align: 'right' });
+
+  if (meta.studentReference) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Candidate Reference', rightX, y + 23, { align: 'right' });
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(0, 80, 117);
+    doc.text(meta.studentReference, rightX, y + 27.5, { align: 'right' });
+  }
+
+  if (meta.issuedDate) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Issued: ${meta.issuedDate}`, rightX, y + 40.5, { align: 'right' });
+  }
+
+  return y + blockHeight;
+}
+
+/**
  * Generates the official Student Performance Scorecard PDF.
  * Focused, actionable, concise (3-4 pages), and curriculum-traced.
  */
@@ -163,7 +322,8 @@ export function generateStudentReportPDF(report: SubmissionEvaluationReport, exa
   doc.setTextColor(0, 80, 117); // #005075
   doc.text(report.studentReference || report.studentId || 'N/A', MARGIN + 32, y + 11);
   doc.setTextColor(15, 23, 42);
-  doc.text(exam.title, MARGIN + 32, y + 16.5);
+  const examTitleFit = doc.splitTextToSize(exam.title, 70)[0] || exam.title;
+  doc.text(examTitleFit, MARGIN + 32, y + 16.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(100, 116, 139);
@@ -538,6 +698,17 @@ export function generateStudentReportPDF(report: SubmissionEvaluationReport, exa
     }
   }
 
+  // Final Authorization Block
+  const issuedDate = new Date().toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+  addAuthorizationSection(doc, y, {
+    studentReference: report.studentReference || report.studentId,
+    issuedDate,
+  });
+
   // Add Footers to all pages
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p++) {
@@ -729,6 +900,16 @@ export function generateInstructorReportPDF(
 
     y += 28;
   }
+
+  // Final Authorization Block (consistent instructor identity across all reports)
+  const auditIssuedDate = new Date(submission.publishedAt || submission.submittedAt || Date.now()).toLocaleDateString(
+    'en-US',
+    { year: 'numeric', month: 'short', day: 'numeric' }
+  );
+  addAuthorizationSection(doc, y, {
+    studentReference: submission.studentReference || submission.studentId,
+    issuedDate: auditIssuedDate,
+  });
 
   // Add Footers to all pages
   const totalPages = doc.getNumberOfPages();

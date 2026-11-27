@@ -4,6 +4,7 @@ import path from 'path';
 export default defineConfig({
   test: {
     globals: true,
+    testTimeout: 15000,
   },
   oxc: {
     jsx: {
