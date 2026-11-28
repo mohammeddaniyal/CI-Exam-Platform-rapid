@@ -195,9 +195,32 @@ export interface SubmissionEvaluationReport {
   summary: {
     totalQuestions: number;
     correctCount: number;
+    partiallyCorrectCount?: number;
     incorrectCount: number;
     unansweredCount: number;
     pendingCount: number;
+    objective?: {
+      totalQuestions: number;
+      attemptedCount: number;
+      correctCount: number;
+      partiallyCorrectCount: number;
+      incorrectCount: number;
+      unansweredCount: number;
+      marksObtained: number;
+      marksAvailable: number;
+    };
+    practical?: {
+      totalChallenges: number;
+      submittedCount: number;
+      unattemptedCount: number;
+      gradedCount: number;
+      pendingCount: number;
+      fullMarksCount: number;
+      partialMarksCount: number;
+      zeroMarksCount: number;
+      marksObtained: number;
+      marksAvailable: number;
+    };
   };
   topicBreakdown: Record<string, {
     domain: QuestionDomain;

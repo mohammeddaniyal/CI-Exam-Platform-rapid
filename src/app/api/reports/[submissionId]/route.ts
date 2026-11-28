@@ -50,7 +50,10 @@ export async function GET(
       pdfBytes = generateInstructorReportPDF(report, exam, submission);
       filename = `Code-Impact-Instructor-Audit-${sanitizedName}${ref}-${submissionId}.pdf`;
     } else {
-      pdfBytes = generateStudentReportPDF(report, exam);
+      pdfBytes = generateStudentReportPDF(report, exam, {
+        examDate: submission.submittedAt,
+        issuedDate: submission.publishedAt,
+      });
       filename = `Code-Impact-Student-Report-${sanitizedName}${ref}-${submissionId}.pdf`;
     }
 

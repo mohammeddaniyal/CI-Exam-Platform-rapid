@@ -522,9 +522,30 @@ export function evaluateSubmission(
   let autoMarksObtained = 0;
   let manualMarksObtained = 0;
   let correctCount = 0;
+  let partiallyCorrectCount = 0;
   let incorrectCount = 0;
   let unansweredCount = 0;
   let pendingCount = 0;
+
+  let objTotal = 0;
+  let objAttempted = 0;
+  let objCorrect = 0;
+  let objPartial = 0;
+  let objIncorrect = 0;
+  let objUnanswered = 0;
+  let objMarksObtained = 0;
+  let objMarksAvailable = 0;
+
+  let pracTotal = 0;
+  let pracSubmitted = 0;
+  let pracUnattempted = 0;
+  let pracGraded = 0;
+  let pracPending = 0;
+  let pracFullMarks = 0;
+  let pracPartialMarks = 0;
+  let pracZeroMarks = 0;
+  let pracMarksObtained = 0;
+  let pracMarksAvailable = 0;
 
   const topicMap: Record<string, {
     domain: QuestionDomain;
@@ -548,6 +569,45 @@ export function evaluateSubmission(
 
     const isAnswerEmpty = isStudentAnswerEmpty(a);
 
+    if (q.type === 'practical') {
+      pracTotal++;
+      pracMarksAvailable += q.marks;
+      if (isAnswerEmpty) {
+        pracUnattempted++;
+      } else {
+        pracSubmitted++;
+      }
+      if (result.isPendingReview) {
+        pracPending++;
+      } else {
+        pracGraded++;
+        pracMarksObtained += result.marksAwarded;
+        if (result.marksAwarded >= q.marks && q.marks > 0) {
+          pracFullMarks++;
+        } else if (result.marksAwarded > 0) {
+          pracPartialMarks++;
+        } else {
+          pracZeroMarks++;
+        }
+      }
+    } else {
+      objTotal++;
+      objMarksAvailable += q.marks;
+      if (isAnswerEmpty) {
+        objUnanswered++;
+      } else {
+        objAttempted++;
+        objMarksObtained += result.marksAwarded;
+        if (result.isCorrect) {
+          objCorrect++;
+        } else if (result.isPartiallyCorrect) {
+          objPartial++;
+        } else {
+          objIncorrect++;
+        }
+      }
+    }
+
     if (result.isPendingReview) {
       pendingCount++;
       if (isAnswerEmpty) {
@@ -557,6 +617,8 @@ export function evaluateSubmission(
       unansweredCount++;
     } else if (result.isCorrect) {
       correctCount++;
+    } else if (result.isPartiallyCorrect) {
+      partiallyCorrectCount++;
     } else {
       incorrectCount++;
     }
@@ -721,9 +783,32 @@ export function evaluateSubmission(
     summary: {
       totalQuestions: questions.length,
       correctCount,
+      partiallyCorrectCount,
       incorrectCount,
       unansweredCount,
-      pendingCount
+      pendingCount,
+      objective: {
+        totalQuestions: objTotal,
+        attemptedCount: objAttempted,
+        correctCount: objCorrect,
+        partiallyCorrectCount: objPartial,
+        incorrectCount: objIncorrect,
+        unansweredCount: objUnanswered,
+        marksObtained: Math.round(objMarksObtained * 100) / 100,
+        marksAvailable: objMarksAvailable,
+      },
+      practical: {
+        totalChallenges: pracTotal,
+        submittedCount: pracSubmitted,
+        unattemptedCount: pracUnattempted,
+        gradedCount: pracGraded,
+        pendingCount: pracPending,
+        fullMarksCount: pracFullMarks,
+        partialMarksCount: pracPartialMarks,
+        zeroMarksCount: pracZeroMarks,
+        marksObtained: Math.round(pracMarksObtained * 100) / 100,
+        marksAvailable: pracMarksAvailable,
+      },
     },
     topicBreakdown,
     sectionBreakdown,

@@ -3,6 +3,12 @@ import fs from 'fs';
 import path from 'path';
 import { SubmissionEvaluationReport, QuestionEvaluationResult, SectionBreakdownItem } from '@/types/question';
 import { Exam, ExamSubmission } from '@/types/exam';
+import { buildStudentReportDiagnostics, CurriculumTopicGroup } from '@/lib/pdf/student-report-diagnostics';
+
+export interface StudentReportRenderOptions {
+  examDate?: string;
+  issuedDate?: string;
+}
 
 /**
  * PDF Generator for Code Impact Examination Reports
@@ -21,6 +27,8 @@ const PAGE_HEIGHT = 297; // A4 height in mm
 const PAGE_WIDTH = 210;  // A4 width in mm
 const MARGIN = 15;
 const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
+const RADIUS_MAJOR = 1.8;   // ~5.1 pt for major cards & panels
+const RADIUS_SUPPORT = 1.2; // ~3.4 pt for smaller supporting panels
 
 export const OFFICIAL_INSTRUCTOR_IDENTITY = {
   name: 'Mohammed Daniyal',
@@ -70,22 +78,22 @@ function getLogoBase64(): string | null {
   return null;
 }
 
-// Cache official untouched handwritten signature.png asset and its native pixel dimensions
-let cachedSignatureAsset: SignatureAsset | null = null;
+/**
+ * Reads the current root-level signature.png freshly at PDF generation time
+ * so updated signature assets are always embedded without stale memory caching.
+ */
 export function getSignatureAsset(): SignatureAsset | null {
-  if (cachedSignatureAsset) return cachedSignatureAsset;
   try {
     const signaturePath = path.resolve(process.cwd(), 'signature.png');
     if (fs.existsSync(signaturePath)) {
       const buffer = fs.readFileSync(signaturePath);
       const { width, height } = readPngDimensions(buffer);
-      cachedSignatureAsset = {
+      return {
         dataUri: `data:image/png;base64,${buffer.toString('base64')}`,
         widthPx: width,
         heightPx: height,
         aspectRatio: width / height,
       };
-      return cachedSignatureAsset;
     }
   } catch {
     // Graceful fallback if asset cannot be read in restricted runtime
@@ -93,7 +101,7 @@ export function getSignatureAsset(): SignatureAsset | null {
   return null;
 }
 
-function addHeader(doc: jsPDF, title: string, subtitle: string) {
+function addHeader(doc: jsPDF, title: string, subtitle: string): number {
   // Official Brand Logo
   const logoData = getLogoBase64();
   if (logoData) {
@@ -120,7 +128,7 @@ function addHeader(doc: jsPDF, title: string, subtitle: string) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(100, 116, 139); // #64748B
-  doc.text('Technical Assessment Report', PAGE_WIDTH - MARGIN, 19.5, { align: 'right' });
+  doc.text('Official Examination Assessment', PAGE_WIDTH - MARGIN, 19.5, { align: 'right' });
 
   // Divider line
   doc.setDrawColor(226, 232, 240); // #E2E8F0
@@ -131,12 +139,28 @@ function addHeader(doc: jsPDF, title: string, subtitle: string) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
   doc.setTextColor(15, 23, 42); // #0F172A
-  doc.text(title, MARGIN, 33);
+  doc.text(title, MARGIN, 32.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(100, 116, 139);
-  doc.text(subtitle, MARGIN, 38);
+  const subtitleLines = doc.splitTextToSize(subtitle, CONTENT_WIDTH);
+  let subY = 37.5;
+  for (const line of subtitleLines) {
+    doc.text(line, MARGIN, subY);
+    subY += 3.8;
+  }
+  return subY + 1.5;
+}
+
+function formatReportDate(isoDate?: string): string {
+  const parsed = isoDate ? new Date(isoDate) : new Date();
+  const safeDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  return safeDate.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
 function addFooter(doc: jsPDF, pageNum: number, totalPages: number, studentRef?: string) {
@@ -177,11 +201,11 @@ function addAuthorizationSection(
   doc.setFillColor(253, 255, 255);
   doc.setDrawColor(226, 232, 240); // #E2E8F0
   doc.setLineWidth(0.4);
-  doc.rect(MARGIN, y, CONTENT_WIDTH, blockHeight, 'FD');
+  doc.roundedRect(MARGIN, y, CONTENT_WIDTH, blockHeight, RADIUS_MAJOR, RADIUS_MAJOR, 'FD');
 
-  // Subtle Navy accent bar
+  // Inset Navy accent pill bar clipped cleanly within rounded corners
   doc.setFillColor(5, 25, 47); // #05192F
-  doc.rect(MARGIN, y, 2.2, blockHeight, 'F');
+  doc.roundedRect(MARGIN + 2.2, y + 3, 1.2, blockHeight - 6, 0.6, 0.6, 'F');
 
   // Section header label
   doc.setFont('helvetica', 'bold');
@@ -189,7 +213,7 @@ function addAuthorizationSection(
   doc.setTextColor(0, 80, 117); // #005075
   doc.text('Authorized By', MARGIN + 7, y + 6);
 
-  // Render exact untouched signature.png preserving natural proportions (e.g., 1536x1024 -> 3:2)
+  // Render exact untouched signature.png preserving natural proportions at generation time
   const signature = getSignatureAsset();
   const sigMaxHeight = 19; // mm — sized cleanly for clear printed legibility without distortion
   const sigY = y + 7.5;
@@ -204,7 +228,7 @@ function addAuthorizationSection(
       sigY,
       sigWidth,
       sigMaxHeight,
-      'official-signature',
+      undefined,
       'FAST'
     );
   }
@@ -266,450 +290,1099 @@ function addAuthorizationSection(
 }
 
 /**
- * Generates the official Student Performance Scorecard PDF.
- * Focused, actionable, concise (3-4 pages), and curriculum-traced.
+ * Generates the official Student Examination Report PDF.
+ * Clean, structured 3-page layout for students, parents, and instructors:
+ * - Page 1: Result Summary, Overall & Part A/B Scores, Objective & Practical Section Breakdowns
+ * - Page 2: Strengths, Areas to Improve, Grouped Curriculum Topics, and Concrete Revision Next Steps
+ * - Page 3: Practical Coding Challenges (Full Wrapped Criteria & Feedback) and Official Authorization
  */
-export function generateStudentReportPDF(report: SubmissionEvaluationReport, exam: Exam): Uint8Array {
+export function generateStudentReportPDF(
+  report: SubmissionEvaluationReport,
+  exam: Exam,
+  options?: StudentReportRenderOptions
+): Uint8Array {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
     format: 'a4',
   });
 
-  let y = 43;
+  const issuedDateStr = formatReportDate(options?.issuedDate);
+  const examDateStr = formatReportDate(options?.examDate || options?.issuedDate);
+  const passingThreshold = exam.passingPercentage || 60;
+  const passingMarks = Math.ceil((report.totalMarks * passingThreshold) / 100);
 
-  // Add Header
-  addHeader(
+  const objectiveQuestions = report.questionResults.filter((q) => q.type !== 'practical');
+  const practicalQuestions = report.questionResults.filter((q) => q.type === 'practical');
+
+  const objSummary = report.summary.objective ?? {
+    totalQuestions: objectiveQuestions.length,
+    attemptedCount: objectiveQuestions.filter((q) => q.studentAnswer !== null && q.studentAnswer !== undefined).length,
+    correctCount: objectiveQuestions.filter((q) => q.isCorrect).length,
+    partiallyCorrectCount: objectiveQuestions.filter((q) => !q.isCorrect && q.isPartiallyCorrect).length,
+    incorrectCount: objectiveQuestions.filter(
+      (q) => !q.isCorrect && !q.isPartiallyCorrect && q.studentAnswer !== null && q.studentAnswer !== undefined
+    ).length,
+    unansweredCount: objectiveQuestions.filter((q) => q.studentAnswer === null || q.studentAnswer === undefined).length,
+    marksObtained: Math.round(objectiveQuestions.reduce((sum, q) => sum + q.marksAwarded, 0) * 100) / 100,
+    marksAvailable: Math.round(objectiveQuestions.reduce((sum, q) => sum + q.marksAvailable, 0) * 100) / 100,
+  };
+
+  const pracSummary = report.summary.practical ?? {
+    totalChallenges: practicalQuestions.length,
+    submittedCount: practicalQuestions.filter((q) => q.studentAnswer !== null && q.studentAnswer !== undefined).length,
+    unattemptedCount: practicalQuestions.filter((q) => q.studentAnswer === null || q.studentAnswer === undefined).length,
+    gradedCount: practicalQuestions.filter((q) => !q.isPendingReview).length,
+    pendingCount: practicalQuestions.filter((q) => q.isPendingReview).length,
+    fullMarksCount: practicalQuestions.filter((q) => !q.isPendingReview && q.isCorrect).length,
+    partialMarksCount: practicalQuestions.filter((q) => !q.isPendingReview && !q.isCorrect && q.isPartiallyCorrect).length,
+    zeroMarksCount: practicalQuestions.filter((q) => !q.isPendingReview && q.marksAwarded === 0).length,
+    marksObtained:
+      Math.round(practicalQuestions.reduce((sum, q) => sum + (q.isPendingReview ? 0 : q.marksAwarded), 0) * 100) / 100,
+    marksAvailable: Math.round(practicalQuestions.reduce((sum, q) => sum + q.marksAvailable, 0) * 100) / 100,
+  };
+
+  const objPct =
+    objSummary.marksAvailable > 0
+      ? Math.round((objSummary.marksObtained / objSummary.marksAvailable) * 1000) / 10
+      : 0;
+  const pracPct =
+    pracSummary.marksAvailable > 0
+      ? Math.round((pracSummary.marksObtained / pracSummary.marksAvailable) * 1000) / 10
+      : 0;
+
+  const diagnostics = buildStudentReportDiagnostics(report, exam);
+
+  // =========================================================================
+  // PAGE 1 — YOUR EXAMINATION RESULT
+  // =========================================================================
+  let y = addHeader(
     doc,
-    'Student Performance Scorecard',
-    `Examination: ${exam.title} • Generated: ${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}`
+    'Official Student Examination Report',
+    `${exam.title}  •  Issued: ${issuedDateStr}`
   );
 
-  // Provisional Warning Banner if practical challenges are pending
+  // Provisional Warning Banner (only shown while practical grading is incomplete)
   if (report.isPendingReview) {
-    doc.setFillColor(254, 243, 199); // amber-100
-    doc.setDrawColor(245, 158, 11); // amber-500
-    doc.rect(MARGIN, y, CONTENT_WIDTH, 12, 'FD');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.4);
+    const pendingNote = doc.splitTextToSize(
+      'Your objective questions are graded below. Practical coding tasks are awaiting instructor rubric review—final total and pass status will be published once review is complete.',
+      CONTENT_WIDTH - 8
+    );
+    const bannerHeight = 6.5 + pendingNote.length * 3.5 + 1.5;
+
+    doc.setFillColor(255, 251, 235); // amber-50
+    doc.setDrawColor(245, 158, 11);  // amber-500
+    doc.setLineWidth(0.35);
+    doc.roundedRect(MARGIN, y, CONTENT_WIDTH, bannerHeight, RADIUS_SUPPORT, RADIUS_SUPPORT, 'FD');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(180, 83, 9); // amber-700
-    doc.text('PROVISIONAL RESULT — PENDING INSTRUCTOR PRACTICAL EVALUATION', MARGIN + 4, y + 4.8);
+    doc.setFontSize(8);
+    doc.setTextColor(180, 83, 9);
+    doc.text('PROVISIONAL STATUS — PRACTICAL SECTION AWAITING INSTRUCTOR EVALUATION', MARGIN + 4, y + 4.8);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
+    doc.setFontSize(7.4);
     doc.setTextColor(146, 64, 14);
-    doc.text('Scores for practical coding questions are awaiting instructor rubric grading. Final score may increase upon publication.', MARGIN + 4, y + 9);
+    let noteY = y + 8.6;
+    for (const line of pendingNote) {
+      doc.text(line, MARGIN + 4, noteY);
+      noteY += 3.5;
+    }
 
-    y += 15;
+    y += bannerHeight + 3;
   }
 
-  // Student & Examination Metadata Card
+  // Student & Examination Metadata Card (fully wrapped to avoid overflow/truncation)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  const nameLines = doc.splitTextToSize(report.studentName || 'Candidate', 58);
+  const refValue = report.studentReference || report.studentId || 'N/A';
+  const examTitleLines = doc.splitTextToSize(exam.title, 58);
+  const metaLeftRows = [
+    { label: 'Candidate Name:', lines: nameLines, color: [15, 23, 42] as const },
+    { label: 'Student Reference:', lines: [refValue], color: [0, 80, 117] as const },
+    { label: 'Examination:', lines: examTitleLines, color: [15, 23, 42] as const },
+  ];
+  const metaRightRows = [
+    { label: 'Assessment Date:', value: examDateStr },
+    { label: 'Exam Duration:', value: `${exam.durationMinutes} Minutes` },
+    { label: 'Passing Mark:', value: `${passingThreshold}% (${passingMarks} / ${report.totalMarks})` },
+  ];
+
+  let leftHeight = 3;
+  for (const row of metaLeftRows) {
+    leftHeight += Math.max(1, row.lines.length) * 3.8 + 1.4;
+  }
+  const rightHeight = 3 + metaRightRows.length * 5.2;
+  const metaCardHeight = Math.max(21, leftHeight + 1.5, rightHeight + 1.5);
+
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
-  doc.rect(MARGIN, y, CONTENT_WIDTH, 22, 'FD');
+  doc.setLineWidth(0.35);
+  doc.roundedRect(MARGIN, y, CONTENT_WIDTH, metaCardHeight, RADIUS_MAJOR, RADIUS_MAJOR, 'FD');
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Candidate Name:', MARGIN + 4, y + 5.5);
-  doc.text('Student Reference:', MARGIN + 4, y + 11);
-  doc.text('Examination:', MARGIN + 4, y + 16.5);
+  let curLeftY = y + 5.2;
+  for (const row of metaLeftRows) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(row.label, MARGIN + 4, curLeftY);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(row.color[0], row.color[1], row.color[2]);
+    let lineY = curLeftY;
+    for (const line of row.lines) {
+      doc.text(line, MARGIN + 33, lineY);
+      lineY += 3.8;
+    }
+    curLeftY += Math.max(1, row.lines.length) * 3.8 + 1.4;
+  }
+
+  let curRightY = y + 5.2;
+  for (const row of metaRightRows) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(row.label, MARGIN + 98, curRightY);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text(row.value, MARGIN + 130, curRightY);
+    curRightY += 5.2;
+  }
+
+  y += metaCardHeight + 4;
+
+  // Score Summary Highlight Cards: Prominent Final Result + Objective Card + Practical Card
+  const heroHeight = 29;
+  const heroWidth = 86;
+  const subCardWidth = (CONTENT_WIDTH - heroWidth - 6) / 2; // 44mm each
+  const isPass = report.passed ?? report.percentage >= passingThreshold;
+
+  // Card 1: Overall Result Hero
+  if (report.isPendingReview) {
+    doc.setFillColor(255, 251, 235);
+    doc.setDrawColor(252, 211, 77);
+  } else if (isPass) {
+    doc.setFillColor(240, 253, 244);
+    doc.setDrawColor(167, 243, 208);
+  } else {
+    doc.setFillColor(254, 242, 242);
+    doc.setDrawColor(254, 202, 202);
+  }
+  doc.setLineWidth(0.35);
+  doc.roundedRect(MARGIN, y, heroWidth, heroHeight, RADIUS_MAJOR, RADIUS_MAJOR, 'FD');
+
+  // Inset accent bar clipped cleanly inside rounded panel corners
+  if (report.isPendingReview) {
+    doc.setFillColor(217, 119, 6);
+  } else if (isPass) {
+    doc.setFillColor(5, 150, 105);
+  } else {
+    doc.setFillColor(220, 38, 38);
+  }
+  doc.roundedRect(MARGIN + 2.2, y + 3, 1.3, heroHeight - 6, 0.65, 0.65, 'F');
 
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(15, 23, 42);
-  doc.text(report.studentName, MARGIN + 32, y + 5.5);
-  doc.setTextColor(0, 80, 117); // #005075
-  doc.text(report.studentReference || report.studentId || 'N/A', MARGIN + 32, y + 11);
-  doc.setTextColor(15, 23, 42);
-  const examTitleFit = doc.splitTextToSize(exam.title, 70)[0] || exam.title;
-  doc.text(examTitleFit, MARGIN + 32, y + 16.5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100, 116, 139);
-  doc.text('Total Marks Available:', MARGIN + 105, y + 5.5);
-  doc.text('Allocated Duration:', MARGIN + 105, y + 11);
-  doc.text('Passing Threshold:', MARGIN + 105, y + 16.5);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(15, 23, 42);
-  doc.text(`${report.totalMarks} Points`, MARGIN + 145, y + 5.5);
-  doc.text(`${exam.durationMinutes} Minutes`, MARGIN + 145, y + 11);
-  doc.text(`${exam.passingPercentage || 60}%`, MARGIN + 145, y + 16.5);
-
-  y += 26;
-
-  // Score Highlight Cards (3-Column Layout)
-  const cardWidth = (CONTENT_WIDTH - 6) / 3;
-
-  // Card 1: Marks Obtained
-  doc.setFillColor(255, 243, 236); // #FFF3EC (Brand orange light)
-  doc.setDrawColor(255, 216, 194);
-  doc.rect(MARGIN, y, cardWidth, 19, 'FD');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(204, 70, 0); // #CC4600
-  doc.text('FINAL MARKS OBTAINED', MARGIN + 4, y + 5);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.setTextColor(5, 25, 47); // #05192F
-  doc.text(`${report.marksObtained} / ${report.totalMarks}`, MARGIN + 4, y + 13.5);
-
-  // Card 2: Percentage
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(226, 232, 240);
-  doc.rect(MARGIN + cardWidth + 3, y, cardWidth, 19, 'FD');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text('SCORE PERCENTAGE', MARGIN + cardWidth + 7, y + 5);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.setTextColor(0, 80, 117); // #005075
-  doc.text(`${report.percentage}%`, MARGIN + cardWidth + 7, y + 13.5);
-
-  // Card 3: Status / Result
-  const isPass = report.passed ?? (report.percentage >= (exam.passingPercentage || 60));
-  doc.setFillColor(isPass ? 236 : 254, isPass ? 253 : 242, isPass ? 245 : 242);
-  doc.setDrawColor(isPass ? 167 : 254, isPass ? 243 : 202, isPass ? 208 : 202);
-  doc.rect(MARGIN + (cardWidth + 3) * 2, y, cardWidth, 19, 'FD');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(isPass ? 5 : 220, isPass ? 150 : 38, isPass ? 105 : 38);
-  doc.text('EXAMINATION STATUS', MARGIN + (cardWidth + 3) * 2 + 4, y + 5);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11.5);
-  const statusStr = report.isPendingReview ? 'PROVISIONAL' : isPass ? 'PASSED' : 'NEEDS REVISION';
-  doc.text(statusStr, MARGIN + (cardWidth + 3) * 2 + 4, y + 13.5);
-
-  y += 24;
-
-  // Global Question Counts Line
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
+  doc.setFontSize(7.2);
+  doc.setTextColor(
+    report.isPendingReview ? 180 : isPass ? 22 : 185,
+    report.isPendingReview ? 83 : isPass ? 101 : 28,
+    report.isPendingReview ? 9 : isPass ? 52 : 28
+  );
   doc.text(
-    `Questions Summary:  ${report.summary.correctCount} Correct   |   ${report.summary.incorrectCount} Incorrect   |   ${report.summary.unansweredCount} Unanswered   |   ${report.summary.pendingCount} Pending Evaluation`,
-    MARGIN,
-    y
-  );
-  y += 6;
-
-  // Extract Section Summaries
-  const sections: SectionBreakdownItem[] = report.sectionSummaries || (
-    report.sectionBreakdown ? Object.values(report.sectionBreakdown).sort((a, b) => a.order - b.order) : []
+    report.isPendingReview ? 'AUTO-GRADED OBJECTIVE SCORE' : 'OVERALL EXAMINATION RESULT',
+    MARGIN + 6,
+    y + 5.5
   );
 
-  const objectiveSections = sections.filter(s => !s.isPractical);
-  const practicalSections = sections.filter(s => s.isPractical);
+  if (report.isPendingReview) {
+    const scoreMain = `${objSummary.marksObtained} / ${objSummary.marksAvailable}`;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(15.5);
+    doc.setTextColor(5, 25, 47);
+    doc.text(scoreMain, MARGIN + 6, y + 14.5);
 
-  // Part A: Section-Wise Performance Table (Objective Sections)
-  if (objectiveSections.length > 0) {
-    y = checkPageBreak(doc, y, 20);
+    const scoreW = doc.getTextWidth(scoreMain);
+    doc.setFontSize(10.5);
+    doc.setTextColor(0, 80, 117);
+    doc.text(`(${objPct}%)`, MARGIN + 6 + scoreW + 2.5, y + 14.5);
+
+    // Status Tag: PENDING REVIEW
+    doc.setFillColor(217, 119, 6);
+    doc.roundedRect(MARGIN + 6, y + 19.2, 30, 5.5, 0.9, 0.9, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(255, 255, 255);
+    doc.text('PENDING REVIEW', MARGIN + 21, y + 22.9, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(146, 64, 14);
+    doc.text(`+${pracSummary.marksAvailable} Practical marks pending`, MARGIN + 38.5, y + 22.9);
+  } else {
+    const scoreMain = `${report.marksObtained} / ${report.totalMarks}`;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(17);
+    doc.setTextColor(5, 25, 47);
+    doc.text(scoreMain, MARGIN + 6, y + 15);
+
+    const scoreW = doc.getTextWidth(scoreMain);
+    doc.setFontSize(12);
+    doc.setTextColor(0, 80, 117);
+    doc.text(`(${report.percentage}%)`, MARGIN + 6 + scoreW + 2.5, y + 15);
+
+    const pillLabel = isPass ? 'PASSED' : 'NEEDS REVISION';
+    const pillWidth = isPass ? 20 : 30;
+    doc.setFillColor(isPass ? 5 : 220, isPass ? 150 : 38, isPass ? 105 : 38);
+    doc.roundedRect(MARGIN + 6, y + 19.2, pillWidth, 5.5, 0.9, 0.9, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.setTextColor(255, 255, 255);
+    doc.text(pillLabel, MARGIN + 6 + pillWidth / 2, y + 22.9, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Pass threshold: ${passingThreshold}%`, MARGIN + 6 + pillWidth + 3, y + 22.9);
+  }
+
+  // Card 2: Part A Objective Score
+  const card2X = MARGIN + heroWidth + 3;
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(card2X, y, subCardWidth, heroHeight, RADIUS_MAJOR, RADIUS_MAJOR, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(0, 80, 117);
+  doc.text('PART A: OBJECTIVE', card2X + 3.5, y + 5.5);
+
+  const objMain = `${objSummary.marksObtained} / ${objSummary.marksAvailable}`;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(objMain, card2X + 3.5, y + 13.5);
+
+  const objW = doc.getTextWidth(objMain);
+  doc.setFontSize(8.2);
+  doc.setTextColor(0, 80, 117);
+  doc.text(`${objPct}%`, card2X + 3.5 + objW + 1.8, y + 13.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`${objSummary.correctCount} / ${objSummary.totalQuestions} questions correct`, card2X + 3.5, y + 19.8);
+  doc.text(
+    `${objSummary.incorrectCount} incorrect • ${objSummary.unansweredCount} skipped`,
+    card2X + 3.5,
+    y + 24.2
+  );
+
+  // Card 3: Part B Practical Score
+  const card3X = card2X + subCardWidth + 3;
+  const hasPendingPrac = pracSummary.pendingCount > 0;
+  doc.setFillColor(hasPendingPrac ? 255 : 255, hasPendingPrac ? 251 : 247, hasPendingPrac ? 235 : 242);
+  doc.setDrawColor(hasPendingPrac ? 252 : 255, hasPendingPrac ? 211 : 216, hasPendingPrac ? 77 : 194);
+  doc.roundedRect(card3X, y, subCardWidth, heroHeight, RADIUS_MAJOR, RADIUS_MAJOR, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(hasPendingPrac ? 180 : 204, hasPendingPrac ? 83 : 70, hasPendingPrac ? 9 : 0);
+  doc.text('PART B: PRACTICAL', card3X + 3.5, y + 5.5);
+
+  if (pracSummary.totalChallenges === 0) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
-    doc.setTextColor(5, 25, 47); // #05192F
-    doc.text('Part A: Objective Sections Performance Breakdown', MARGIN, y);
-    y += 4;
-
-    // Table Header
-    doc.setFillColor(5, 25, 47); // #05192F
-    doc.rect(MARGIN, y, CONTENT_WIDTH, 6, 'F');
+    doc.setTextColor(71, 85, 105);
+    doc.text('Not Applicable', card3X + 3.5, y + 13.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.text('No practical tasks included', card3X + 3.5, y + 19.8);
+  } else if (hasPendingPrac) {
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
-    doc.setTextColor(255, 255, 255);
-    doc.text('Section Title', MARGIN + 3, y + 4.2);
-    doc.text('Total Qs', MARGIN + 72, y + 4.2, { align: 'center' });
-    doc.text('Attempted', MARGIN + 94, y + 4.2, { align: 'center' });
-    doc.text('Correct', MARGIN + 114, y + 4.2, { align: 'center' });
-    doc.text('Incorrect', MARGIN + 134, y + 4.2, { align: 'center' });
-    doc.text('Marks', MARGIN + 158, y + 4.2, { align: 'right' });
-    doc.text('Score %', MARGIN + 177, y + 4.2, { align: 'right' });
-    y += 6;
+    doc.setFontSize(10.5);
+    doc.setTextColor(180, 83, 9);
+    doc.text('Pending Review', card3X + 3.5, y + 13.5);
 
-    for (let i = 0; i < objectiveSections.length; i++) {
-      const sec = objectiveSections[i];
-      y = checkPageBreak(doc, y, 7);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(146, 64, 14);
+    doc.text(`${pracSummary.submittedCount} / ${pracSummary.totalChallenges} tasks submitted`, card3X + 3.5, y + 19.8);
+    doc.text(`${pracSummary.marksAvailable} marks awaiting review`, card3X + 3.5, y + 24.2);
+  } else {
+    const pracMain = `${pracSummary.marksObtained} / ${pracSummary.marksAvailable}`;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(pracMain, card3X + 3.5, y + 13.5);
 
-      // Alternating row background
-      if (i % 2 === 1) {
-        doc.setFillColor(248, 250, 252);
-        doc.rect(MARGIN, y, CONTENT_WIDTH, 6, 'F');
-      }
+    const pracW = doc.getTextWidth(pracMain);
+    doc.setFontSize(8.2);
+    doc.setTextColor(204, 70, 0);
+    doc.text(`${pracPct}%`, card3X + 3.5 + pracW + 1.8, y + 13.5);
 
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.setTextColor(15, 23, 42);
-      const titleTruncated = doc.splitTextToSize(sec.title, 64)[0] || sec.title;
-      doc.text(titleTruncated, MARGIN + 3, y + 4.2);
-      doc.text(String(sec.totalQuestions || sec.questionsCount), MARGIN + 72, y + 4.2, { align: 'center' });
-      doc.text(String(sec.attemptedCount ?? (sec.totalQuestions - (sec.unansweredCount || 0))), MARGIN + 94, y + 4.2, { align: 'center' });
-      
-      doc.setTextColor(22, 101, 52); // green
-      doc.text(String(sec.correctCount ?? 0), MARGIN + 114, y + 4.2, { align: 'center' });
-
-      doc.setTextColor(185, 28, 28); // red
-      doc.text(String(sec.incorrectCount ?? 0), MARGIN + 134, y + 4.2, { align: 'center' });
-
-      doc.setTextColor(15, 23, 42);
-      doc.setFont('helvetica', 'bold');
-      doc.text(`${sec.marksObtained} / ${sec.marksAvailable}`, MARGIN + 158, y + 4.2, { align: 'right' });
-      
-      const pctColor = sec.percentage >= 80 ? [5, 150, 105] : sec.percentage >= 50 ? [0, 80, 117] : [217, 119, 6];
-      doc.setTextColor(pctColor[0], pctColor[1], pctColor[2]);
-      doc.text(`${sec.percentage}%`, MARGIN + 177, y + 4.2, { align: 'right' });
-
-      doc.setDrawColor(241, 245, 249);
-      doc.setLineWidth(0.2);
-      doc.line(MARGIN, y + 6, PAGE_WIDTH - MARGIN, y + 6);
-      y += 6;
-    }
-    y += 4;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`${pracSummary.gradedCount} / ${pracSummary.totalChallenges} tasks graded`, card3X + 3.5, y + 19.8);
+    doc.text(
+      `${pracSummary.fullMarksCount} full • ${pracSummary.partialMarksCount} partial marks`,
+      card3X + 3.5,
+      y + 24.2
+    );
   }
 
-  // Part B: Practical Coding Section Breakdown
-  if (practicalSections.length > 0) {
-    y = checkPageBreak(doc, y, 18);
+  y += heroHeight + 4;
+
+  // Plain-Language Overall Performance Summary
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  const summaryLines = doc.splitTextToSize(diagnostics.overallNarrative, CONTENT_WIDTH - 10);
+  const summaryBoxHeight = 7 + summaryLines.length * 3.9 + 2;
+
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(MARGIN, y, CONTENT_WIDTH, summaryBoxHeight, RADIUS_SUPPORT, RADIUS_SUPPORT, 'FD');
+
+  doc.setFillColor(5, 25, 47);
+  doc.roundedRect(MARGIN + 2.0, y + 2.6, 1.1, summaryBoxHeight - 5.2, 0.55, 0.55, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(5, 25, 47);
+  doc.text('Overall Performance Summary', MARGIN + 5.5, y + 5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(51, 65, 85);
+  let sumLineY = y + 9.4;
+  for (const line of summaryLines) {
+    doc.text(line, MARGIN + 5, sumLineY);
+    sumLineY += 3.9;
+  }
+
+  y += summaryBoxHeight + 5.5;
+
+  // Section Lists
+  const sections: SectionBreakdownItem[] =
+    report.sectionSummaries ||
+    (report.sectionBreakdown ? Object.values(report.sectionBreakdown).sort((a, b) => a.order - b.order) : []);
+
+  const objectiveSections = sections.filter((s) => !s.isPractical);
+  const practicalSections = sections.filter((s) => s.isPractical);
+
+  // Part A: Objective Sections Breakdown + Reconciled Subtotal Row
+  if (objectiveSections.length > 0) {
+    y = checkPageBreak(doc, y, 25);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.setTextColor(5, 25, 47);
-    doc.text('Part B: Practical Implementation Section', MARGIN, y);
-    y += 4;
+    doc.text('Part A: Objective Sections Performance', MARGIN, y);
 
-    doc.setFillColor(0, 80, 117); // #005075
-    doc.rect(MARGIN, y, CONTENT_WIDTH, 6, 'F');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+      `Objective Tally:  ${objSummary.correctCount} Correct  •  ${objSummary.incorrectCount} Incorrect  •  ${objSummary.unansweredCount} Skipped  (${objSummary.totalQuestions} Qs)`,
+      PAGE_WIDTH - MARGIN,
+      y,
+      { align: 'right' }
+    );
+    y += 3.5;
+
+    // Table Header
+    doc.setFillColor(5, 25, 47);
+    doc.rect(MARGIN, y, CONTENT_WIDTH, 6.8, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(255, 255, 255);
-    doc.text('Section Title', MARGIN + 3, y + 4.2);
-    doc.text('Challenges', MARGIN + 80, y + 4.2, { align: 'center' });
-    doc.text('Submitted', MARGIN + 110, y + 4.2, { align: 'center' });
-    doc.text('Marks Awarded', MARGIN + 150, y + 4.2, { align: 'right' });
-    doc.text('Score %', MARGIN + 177, y + 4.2, { align: 'right' });
-    y += 6;
+    doc.text('Objective Section', MARGIN + 3, y + 4.7);
+    doc.text('Qs', MARGIN + 84, y + 4.7, { align: 'center' });
+    doc.text('Attempted', MARGIN + 101, y + 4.7, { align: 'center' });
+    doc.text('Correct', MARGIN + 119, y + 4.7, { align: 'center' });
+    doc.text('Incorrect', MARGIN + 137, y + 4.7, { align: 'center' });
+    doc.text('Marks', MARGIN + 159, y + 4.7, { align: 'right' });
+    doc.text('Score', MARGIN + 177, y + 4.7, { align: 'right' });
+    y += 6.8;
 
-    for (const sec of practicalSections) {
-      y = checkPageBreak(doc, y, 7);
+    for (let i = 0; i < objectiveSections.length; i++) {
+      const sec = objectiveSections[i];
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.setTextColor(15, 23, 42);
-      doc.text(sec.title, MARGIN + 3, y + 4.2);
-      doc.text(String(sec.totalQuestions || sec.questionsCount), MARGIN + 80, y + 4.2, { align: 'center' });
-      doc.text(String(sec.attemptedCount ?? (sec.totalQuestions - (sec.unansweredCount || 0))), MARGIN + 110, y + 4.2, { align: 'center' });
+      doc.setFontSize(7.6);
+      const secTitleLines = doc.splitTextToSize(sec.title, 73);
+      const rowHeight = secTitleLines.length > 1 ? secTitleLines.length * 3.7 + 3.2 : 6.8;
 
+      y = checkPageBreak(doc, y, rowHeight + 1);
+
+      if (i % 2 === 1) {
+        doc.setFillColor(248, 250, 252);
+        doc.rect(MARGIN, y, CONTENT_WIDTH, rowHeight, 'F');
+      }
+
+      doc.setTextColor(15, 23, 42);
+      let titleY = y + 4.6;
+      for (const line of secTitleLines) {
+        doc.text(line, MARGIN + 3, titleY);
+        titleY += 3.7;
+      }
+
+      const midY = y + rowHeight / 2 + 1.2;
+      const totalQs = sec.totalQuestions || sec.questionsCount;
+      const attemptedQs = sec.attemptedCount ?? totalQs - (sec.unansweredCount || 0);
+
+      doc.text(String(totalQs), MARGIN + 84, midY, { align: 'center' });
+      doc.text(String(attemptedQs), MARGIN + 101, midY, { align: 'center' });
+
+      doc.setTextColor(22, 101, 52);
+      doc.text(String(sec.correctCount ?? 0), MARGIN + 119, midY, { align: 'center' });
+
+      const incVal = sec.incorrectCount ?? 0;
+      doc.setTextColor(incVal > 0 ? 185 : 100, incVal > 0 ? 28 : 116, incVal > 0 ? 28 : 139);
+      doc.text(String(incVal), MARGIN + 137, midY, { align: 'center' });
+
+      doc.setTextColor(15, 23, 42);
       doc.setFont('helvetica', 'bold');
-      doc.text(`${sec.marksObtained} / ${sec.marksAvailable}`, MARGIN + 150, y + 4.2, { align: 'right' });
-      doc.text(`${sec.percentage}%`, MARGIN + 177, y + 4.2, { align: 'right' });
+      doc.text(`${sec.marksObtained} / ${sec.marksAvailable}`, MARGIN + 159, midY, { align: 'right' });
+
+      const pctColor = sec.percentage >= 80 ? [5, 150, 105] : sec.percentage >= 65 ? [0, 80, 117] : [185, 28, 28];
+      doc.setTextColor(pctColor[0], pctColor[1], pctColor[2]);
+      doc.text(`${sec.percentage}%`, MARGIN + 177, midY, { align: 'right' });
 
       doc.setDrawColor(241, 245, 249);
       doc.setLineWidth(0.2);
-      doc.line(MARGIN, y + 6, PAGE_WIDTH - MARGIN, y + 6);
-      y += 6;
+      doc.line(MARGIN, y + rowHeight, PAGE_WIDTH - MARGIN, y + rowHeight);
+      y += rowHeight;
     }
-    y += 5;
+
+    // Reconciled Objective Subtotal Row
+    y = checkPageBreak(doc, y, 8);
+    doc.setFillColor(238, 242, 246);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.35);
+    doc.rect(MARGIN, y, CONTENT_WIDTH, 7.2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(5, 25, 47);
+    doc.text('Part A Subtotal (All Objective Sections)', MARGIN + 3, y + 4.9);
+    doc.text(String(objSummary.totalQuestions), MARGIN + 84, y + 4.9, { align: 'center' });
+    doc.text(String(objSummary.attemptedCount), MARGIN + 101, y + 4.9, { align: 'center' });
+    doc.setTextColor(22, 101, 52);
+    doc.text(String(objSummary.correctCount), MARGIN + 119, y + 4.9, { align: 'center' });
+    doc.setTextColor(
+      objSummary.incorrectCount > 0 ? 185 : 100,
+      objSummary.incorrectCount > 0 ? 28 : 116,
+      objSummary.incorrectCount > 0 ? 28 : 139
+    );
+    doc.text(String(objSummary.incorrectCount), MARGIN + 137, y + 4.9, { align: 'center' });
+    doc.setTextColor(5, 25, 47);
+    doc.text(`${objSummary.marksObtained} / ${objSummary.marksAvailable}`, MARGIN + 159, y + 4.9, { align: 'right' });
+    doc.setTextColor(0, 80, 117);
+    doc.text(`${objPct}%`, MARGIN + 177, y + 4.9, { align: 'right' });
+
+    y += 12.2;
   }
 
-  // Page 2: Diagnostic Insights & Curriculum Revision Plan
+  // Part B: Practical Coding Summary Box
+  if (practicalSections.length > 0 || pracSummary.totalChallenges > 0) {
+    y = checkPageBreak(doc, y, 25);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(5, 25, 47);
+    doc.text('Part B: Practical Coding Section', MARGIN, y);
+    y += 3.5;
+
+    doc.setFillColor(0, 80, 117);
+    doc.rect(MARGIN, y, CONTENT_WIDTH, 6.5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text('Practical Component', MARGIN + 3, y + 4.5);
+    doc.text('Tasks', MARGIN + 78, y + 4.5, { align: 'center' });
+    doc.text('Submitted', MARGIN + 98, y + 4.5, { align: 'center' });
+    doc.text('Evaluation Summary', MARGIN + 112, y + 4.5);
+    doc.text('Marks', MARGIN + 159, y + 4.5, { align: 'right' });
+    doc.text('Score', MARGIN + 177, y + 4.5, { align: 'right' });
+    y += 6.5;
+
+    const pracLabel = practicalSections[0]?.title || 'Section 7: Practical Coding Challenges';
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.25);
+    doc.rect(MARGIN, y, CONTENT_WIDTH, 7.2, 'FD');
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    doc.setTextColor(15, 23, 42);
+    doc.text(doc.splitTextToSize(pracLabel, 68)[0] || pracLabel, MARGIN + 3, y + 4.9);
+    doc.text(String(pracSummary.totalChallenges), MARGIN + 78, y + 4.9, { align: 'center' });
+    doc.text(String(pracSummary.submittedCount), MARGIN + 98, y + 4.9, { align: 'center' });
+
+    if (pracSummary.pendingCount > 0) {
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(180, 83, 9);
+      doc.text(`${pracSummary.pendingCount} Awaiting Grading`, MARGIN + 112, y + 4.9);
+      doc.text('Pending', MARGIN + 159, y + 4.9, { align: 'right' });
+      doc.text('Pending', MARGIN + 177, y + 4.9, { align: 'right' });
+    } else {
+      const statusPieces: string[] = [];
+      if (pracSummary.fullMarksCount > 0) statusPieces.push(`${pracSummary.fullMarksCount} Full`);
+      if (pracSummary.partialMarksCount > 0) statusPieces.push(`${pracSummary.partialMarksCount} Partial`);
+      if (pracSummary.zeroMarksCount > 0) statusPieces.push(`${pracSummary.zeroMarksCount} Unscored`);
+      const statusSummary = statusPieces.join(', ') || `${pracSummary.gradedCount} Graded`;
+
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(51, 65, 85);
+      doc.text(statusSummary, MARGIN + 112, y + 4.9);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      doc.text(`${pracSummary.marksObtained} / ${pracSummary.marksAvailable}`, MARGIN + 159, y + 4.9, { align: 'right' });
+      const pColor = pracPct >= 80 ? [5, 150, 105] : pracPct >= 65 ? [0, 80, 117] : [185, 28, 28];
+      doc.setTextColor(pColor[0], pColor[1], pColor[2]);
+      doc.text(`${pracPct}%`, MARGIN + 177, y + 4.9, { align: 'right' });
+    }
+    y += 7.2;
+
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.rect(MARGIN, y, CONTENT_WIDTH, 6, 'FD');
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(7);
+    doc.setTextColor(71, 85, 105);
+    const pracFooterNote =
+      pracSummary.pendingCount > 0
+        ? 'Practical coding challenges are graded by an instructor using criteria rubrics. Detailed task status appears on Page 3.'
+        : 'Detailed criterion-by-criterion scoring and written instructor feedback for all practical tasks appear on Page 3.';
+    doc.text(pracFooterNote, MARGIN + 3, y + 4.1);
+    y += 6;
+  }
+
+  // =========================================================================
+  // PAGE 2 — YOUR LEARNING FEEDBACK
+  // =========================================================================
   doc.addPage();
-  y = 20;
+  y = 17;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
   doc.setTextColor(5, 25, 47);
-  doc.text('Diagnostic Insights & Curriculum Revision Plan', MARGIN, y);
-  y += 6;
+  doc.text('Your Learning Feedback & Curriculum Mastery', MARGIN, y);
 
-  // Strengths & Weak Areas
-  if (report.strengths.length > 0 || report.weakAreas.length > 0) {
-    if (report.strengths.length > 0) {
-      doc.setFillColor(240, 253, 244);
-      doc.setDrawColor(187, 247, 208);
-      doc.rect(MARGIN, y, CONTENT_WIDTH, 12, 'FD');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(22, 101, 52);
-      doc.text('Key Strengths (Score >= 80%):', MARGIN + 3, y + 4.5);
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(30, 41, 59);
-      const strText = report.strengths.join(' • ');
-      doc.text(doc.splitTextToSize(strText, CONTENT_WIDTH - 6)[0] || strText, MARGIN + 3, y + 9);
-      y += 15;
-    }
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Plain-language summary of key strengths, improvement areas, and syllabus topic performance', MARGIN, y + 4.3);
 
-    if (report.weakAreas.length > 0) {
-      doc.setFillColor(254, 242, 242);
-      doc.setDrawColor(254, 202, 202);
-      doc.rect(MARGIN, y, CONTENT_WIDTH, 12, 'FD');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(185, 28, 28);
-      doc.text('Revision Focus Areas (Score < 50%):', MARGIN + 3, y + 4.5);
+  doc.setFillColor(255, 88, 0);
+  doc.rect(MARGIN, y + 5.9, 26, 0.7, 'F');
+  y += 9;
+
+  // (A) Key Strengths Card
+  {
+    const strengthItems = diagnostics.strengths;
+    const measuredStrengths = strengthItems.map((item) => ({
+      item,
+      expLines: doc.splitTextToSize(item.explanation, CONTENT_WIDTH - 12),
+    }));
+
+    const boxHeight =
+      strengthItems.length === 0
+        ? 11.5
+        : 6.2 +
+          measuredStrengths.reduce((sum, m) => sum + 3.4 + m.expLines.length * 3.1 + 0.9, 0) +
+          0.9;
+
+    y = checkPageBreak(doc, y, boxHeight + 2);
+    doc.setFillColor(240, 253, 244); // emerald-50
+    doc.setDrawColor(187, 247, 208); // emerald-200
+    doc.setLineWidth(0.3);
+    doc.roundedRect(MARGIN, y, CONTENT_WIDTH, boxHeight, RADIUS_MAJOR, RADIUS_MAJOR, 'FD');
+
+    doc.setFillColor(22, 163, 74);
+    doc.roundedRect(MARGIN + 2.0, y + 2.6, 1.1, boxHeight - 5.2, 0.55, 0.55, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(22, 101, 52);
+    doc.text('Key Strengths (Topics Scored >= 80%)', MARGIN + 5, y + 4.3);
+
+    if (measuredStrengths.length === 0) {
       doc.setFont('helvetica', 'normal');
-      doc.setTextColor(30, 41, 59);
-      const weakText = report.weakAreas.join(' • ');
-      doc.text(doc.splitTextToSize(weakText, CONTENT_WIDTH - 6)[0] || weakText, MARGIN + 3, y + 9);
-      y += 15;
+      doc.setFontSize(7.4);
+      doc.setTextColor(51, 65, 85);
+      doc.text(
+        'No topic reached 80% or higher yet. Focus on the revision steps below to build core accuracy.',
+        MARGIN + 5,
+        y + 8.8
+      );
+    } else {
+      let itemY = y + 8.3;
+      for (const m of measuredStrengths) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.4);
+        doc.setTextColor(20, 83, 45);
+        doc.text(`• ${m.item.displayTitle}`, MARGIN + 5, itemY);
+
+        doc.setFontSize(7.1);
+        doc.setTextColor(21, 128, 61);
+        doc.text(m.item.scoreSummary, PAGE_WIDTH - MARGIN - 4, itemY, { align: 'right' });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.1);
+        doc.setTextColor(51, 65, 85);
+        let expY = itemY + 3.2;
+        for (const line of m.expLines) {
+          doc.text(line, MARGIN + 7.5, expY);
+          expY += 3.1;
+        }
+        itemY = expY + 1.1;
+      }
     }
+    y += boxHeight + 2.5;
   }
 
-  // Topic Performance Table
-  if (report.topicBreakdown && Object.keys(report.topicBreakdown).length > 0) {
-    y = checkPageBreak(doc, y, 18);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.setTextColor(15, 23, 42);
-    doc.text('Topic-Wise Performance Breakdown', MARGIN, y);
-    y += 4;
+  // (B) Areas to Improve Card (disjoint from Strengths)
+  {
+    const improveItems = diagnostics.areasToImprove;
+    const measuredImprove = improveItems.map((item) => ({
+      item,
+      expLines: doc.splitTextToSize(item.explanation, CONTENT_WIDTH - 12),
+    }));
 
-    doc.setFillColor(241, 245, 249);
-    doc.rect(MARGIN, y, CONTENT_WIDTH, 6, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
-    doc.setTextColor(71, 85, 105);
-    doc.text('Curriculum Topic', MARGIN + 3, y + 4.2);
-    doc.text('Domain', MARGIN + 75, y + 4.2);
-    doc.text('Questions', MARGIN + 105, y + 4.2, { align: 'center' });
-    doc.text('Score Obtained', MARGIN + 145, y + 4.2, { align: 'right' });
-    doc.text('Percentage', MARGIN + 177, y + 4.2, { align: 'right' });
-    y += 6;
+    const boxHeight =
+      improveItems.length === 0
+        ? 11.5
+        : 6.2 +
+          measuredImprove.reduce((sum, m) => sum + 3.4 + m.expLines.length * 3.1 + 0.9, 0) +
+          0.9;
 
-    for (const [topic, data] of Object.entries(report.topicBreakdown)) {
-      y = checkPageBreak(doc, y, 6.5);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.setTextColor(15, 23, 42);
-      doc.text(topic, MARGIN + 3, y + 4.2);
-      doc.text(data.domain.toUpperCase(), MARGIN + 75, y + 4.2);
-      doc.text(String(data.questionsCount), MARGIN + 105, y + 4.2, { align: 'center' });
-      doc.setFont('helvetica', 'bold');
-      doc.text(`${data.marksObtained} / ${data.marksAvailable}`, MARGIN + 145, y + 4.2, { align: 'right' });
-      doc.text(`${data.percentage}%`, MARGIN + 177, y + 4.2, { align: 'right' });
-
-      doc.setDrawColor(241, 245, 249);
-      doc.setLineWidth(0.2);
-      doc.line(MARGIN, y + 6, PAGE_WIDTH - MARGIN, y + 6);
-      y += 6;
-    }
-    y += 5;
-  }
-
-  // Recommended Revision Plan linked to notes
-  if (report.recommendations && report.recommendations.length > 0) {
-    y = checkPageBreak(doc, y, 20);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.setTextColor(15, 23, 42);
-    doc.text('Targeted Syllabus Revision Roadmap', MARGIN, y);
-    y += 4;
-
-    for (const rec of report.recommendations) {
-      y = checkPageBreak(doc, y, 12);
+    y = checkPageBreak(doc, y, boxHeight + 2);
+    if (improveItems.length > 0) {
+      doc.setFillColor(254, 242, 242); // rose-50
+      doc.setDrawColor(254, 202, 202); // rose-200
+    } else {
       doc.setFillColor(248, 250, 252);
       doc.setDrawColor(226, 232, 240);
-      doc.rect(MARGIN, y, CONTENT_WIDTH, 11, 'FD');
+    }
+    doc.setLineWidth(0.3);
+    doc.roundedRect(MARGIN, y, CONTENT_WIDTH, boxHeight, RADIUS_MAJOR, RADIUS_MAJOR, 'FD');
+
+    doc.setFillColor(
+      improveItems.length > 0 ? 220 : 0,
+      improveItems.length > 0 ? 38 : 80,
+      improveItems.length > 0 ? 38 : 117
+    );
+    doc.roundedRect(MARGIN + 2.0, y + 2.6, 1.1, boxHeight - 5.2, 0.55, 0.55, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(
+      improveItems.length > 0 ? 185 : 5,
+      improveItems.length > 0 ? 28 : 25,
+      improveItems.length > 0 ? 28 : 47
+    );
+    doc.text(
+      improveItems.length > 0 ? 'Areas to Improve (Topics Below 65%)' : 'Areas to Improve',
+      MARGIN + 5,
+      y + 4.3
+    );
+
+    if (measuredImprove.length === 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.4);
+      doc.setTextColor(51, 65, 85);
+      doc.text(
+        'Great consistency: no evaluated syllabus topic fell below the 65% threshold.',
+        MARGIN + 5,
+        y + 8.8
+      );
+    } else {
+      let itemY = y + 8.3;
+      for (const m of measuredImprove) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.4);
+        doc.setTextColor(127, 29, 29);
+        doc.text(`• ${m.item.displayTitle}`, MARGIN + 5, itemY);
+
+        doc.setFontSize(7.1);
+        doc.setTextColor(185, 28, 28);
+        doc.text(m.item.scoreSummary, PAGE_WIDTH - MARGIN - 4, itemY, { align: 'right' });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.1);
+        doc.setTextColor(51, 65, 85);
+        let expY = itemY + 3.2;
+        for (const line of m.expLines) {
+          doc.text(line, MARGIN + 7.5, expY);
+          expY += 3.1;
+        }
+        itemY = expY + 1.1;
+      }
+    }
+    y += boxHeight + 3.2;
+  }
+
+  // (C) Grouped Topic-Wise Performance Breakdown (crisp rectangular table)
+  if (diagnostics.groupedTopics.length > 0) {
+    y = checkPageBreak(doc, y, 22);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(5, 25, 47);
+    doc.text('Topic-Wise Performance (Grouped by Curriculum Module)', MARGIN, y);
+    y += 3;
+
+    doc.setFillColor(5, 25, 47);
+    doc.rect(MARGIN, y, CONTENT_WIDTH, 5.5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.1);
+    doc.setTextColor(255, 255, 255);
+    doc.text('Curriculum Topic & Focus', MARGIN + 3, y + 3.8);
+    doc.text('Lesson', MARGIN + 106, y + 3.8);
+    doc.text('Qs', MARGIN + 134, y + 3.8, { align: 'center' });
+    doc.text('Marks', MARGIN + 157, y + 3.8, { align: 'right' });
+    doc.text('Score', MARGIN + 177, y + 3.8, { align: 'right' });
+    y += 5.5;
+
+    const moduleGroups: CurriculumTopicGroup[] = [
+      'HTML Foundations',
+      'Core CSS & Layout',
+      'Interactive & Responsive CSS',
+    ];
+
+    for (const groupName of moduleGroups) {
+      const rows = diagnostics.groupedTopics.filter((t) => t.group === groupName);
+      if (rows.length === 0) continue;
+
+      y = checkPageBreak(doc, y, 10);
+      doc.setFillColor(226, 232, 240);
+      doc.rect(MARGIN, y, CONTENT_WIDTH, 4.3, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.9);
+      doc.setTextColor(5, 25, 47);
+      doc.text(groupName.toUpperCase(), MARGIN + 3, y + 3.1);
+      y += 4.3;
+
+      for (let idx = 0; idx < rows.length; idx++) {
+        const topic = rows[idx];
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.2);
+        const titleWidth = doc.getTextWidth(topic.displayTitle);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.7);
+        const descText = `— ${topic.parentDescription}`;
+        const descWidth = doc.getTextWidth(descText);
+        const fitsInline = titleWidth + 1.8 + descWidth <= 99;
+        const wrappedDesc = fitsInline ? [] : doc.splitTextToSize(topic.parentDescription, 96);
+        const rowHeight = fitsInline ? 4.9 : 4.2 + wrappedDesc.length * 3.0 + 1.0;
+
+        y = checkPageBreak(doc, y, rowHeight + 0.8);
+
+        if (idx % 2 === 1) {
+          doc.setFillColor(248, 250, 252);
+          doc.rect(MARGIN, y, CONTENT_WIDTH, rowHeight, 'F');
+        }
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.2);
+        doc.setTextColor(15, 23, 42);
+        doc.text(topic.displayTitle, MARGIN + 3, y + 3.4);
+
+        if (fitsInline) {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6.7);
+          doc.setTextColor(100, 116, 139);
+          doc.text(descText, MARGIN + 3 + titleWidth + 1.8, y + 3.4);
+        } else {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6.6);
+          doc.setTextColor(100, 116, 139);
+          let descY = y + 6.4;
+          for (const dLine of wrappedDesc) {
+            doc.text(dLine, MARGIN + 5, descY);
+            descY += 3.0;
+          }
+        }
+
+        const midY = y + 3.4;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7);
+        doc.setTextColor(71, 85, 105);
+        doc.text(topic.lessonRef, MARGIN + 106, midY);
+        doc.text(String(topic.questionsCount), MARGIN + 134, midY, { align: 'center' });
+
+        if (topic.hasPendingPractical) {
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(180, 83, 9);
+          doc.text('Pending', MARGIN + 157, midY, { align: 'right' });
+          doc.text('Pending', MARGIN + 177, midY, { align: 'right' });
+        } else {
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(15, 23, 42);
+          doc.text(`${topic.marksObtained} / ${topic.marksAvailable}`, MARGIN + 157, midY, { align: 'right' });
+
+          const tColor = topic.percentage >= 80 ? [5, 150, 105] : topic.percentage >= 65 ? [0, 80, 117] : [185, 28, 28];
+          doc.setTextColor(tColor[0], tColor[1], tColor[2]);
+          doc.text(`${topic.percentage}%`, MARGIN + 177, midY, { align: 'right' });
+        }
+
+        doc.setDrawColor(241, 245, 249);
+        doc.setLineWidth(0.2);
+        doc.line(MARGIN, y + rowHeight, PAGE_WIDTH - MARGIN, y + rowHeight);
+        y += rowHeight;
+      }
+    }
+    y += 3.5;
+  }
+
+  // (D) Recommended Next Steps — keep short recommendation lists together atomically to avoid orphaned items
+  if (diagnostics.recommendations.length > 0) {
+    const measuredRecs = diagnostics.recommendations.map((rec) => {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.1);
+      const actionLines = doc.splitTextToSize(rec.actionText, CONTENT_WIDTH - 10);
+      const cardHeight = 5.4 + actionLines.length * 3.2 + 1.5;
+      return { rec, actionLines, cardHeight };
+    });
+
+    const recHeaderHeight = 4.2;
+    const totalRecsHeight =
+      recHeaderHeight + measuredRecs.reduce((sum, item) => sum + item.cardHeight + 1.6, 0);
+
+    // Keep short recommendation lists (<= 3 items) intact on the same page
+    if (measuredRecs.length <= 3) {
+      y = checkPageBreak(doc, y, totalRecsHeight);
+    } else {
+      const twoCardsHeight =
+        recHeaderHeight +
+        measuredRecs[0].cardHeight +
+        1.6 +
+        measuredRecs[1].cardHeight +
+        1.6;
+      y = checkPageBreak(doc, y, twoCardsHeight);
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(5, 25, 47);
+    doc.text('Recommended Next Steps', MARGIN, y);
+    y += 3;
+
+    for (let idx = 0; idx < measuredRecs.length; idx++) {
+      const item = measuredRecs[idx];
+      y = checkPageBreak(doc, y, item.cardHeight + 1.6);
+
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(MARGIN, y, CONTENT_WIDTH, item.cardHeight, RADIUS_SUPPORT, RADIUS_SUPPORT, 'FD');
+
+      doc.setFillColor(0, 80, 117);
+      doc.roundedRect(MARGIN + 2.0, y + 2.0, 1.0, item.cardHeight - 4.0, 0.5, 0.5, 'F');
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.5);
+      doc.setFontSize(7.3);
       doc.setTextColor(0, 80, 117);
-      doc.text(`• ${rec.topic} (Lesson: ${rec.sourceFile})`, MARGIN + 3, y + 4);
+      doc.text(`${idx + 1}. ${item.rec.topicTitle}  (${item.rec.lessonRef})`, MARGIN + 5, y + 3.9);
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7);
+      doc.setFontSize(7.1);
       doc.setTextColor(51, 65, 85);
-      const recText = doc.splitTextToSize(rec.recommendation, CONTENT_WIDTH - 6)[0] || rec.recommendation;
-      doc.text(recText, MARGIN + 3, y + 8);
-      y += 13;
+      let actY = y + 7.4;
+      for (const line of item.actionLines) {
+        doc.text(line, MARGIN + 5, actY);
+        actY += 3.2;
+      }
+      y += item.cardHeight + 1.6;
     }
   }
 
-  // Page 3: Practical Coding Challenge Evaluation & Feedback
-  const practicalResults = report.questionResults.filter(q => q.type === 'practical');
+  // =========================================================================
+  // PAGE 3 — PRACTICAL ASSESSMENT & OFFICIAL AUTHORIZATION
+  // =========================================================================
+  const practicalResults = report.questionResults.filter((q) => q.type === 'practical');
   if (practicalResults.length > 0) {
     doc.addPage();
-    y = 20;
+    y = 18;
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
+    doc.setFontSize(12.5);
     doc.setTextColor(5, 25, 47);
-    doc.text('Section 7: Practical Coding Assessment & Rubric Feedback', MARGIN, y);
-    y += 6;
+    doc.text('Practical Coding Assessment & Authorization', MARGIN, y);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    if (pracSummary.pendingCount > 0) {
+      doc.setTextColor(180, 83, 9);
+      doc.text('Part B Status: Pending Instructor Review', PAGE_WIDTH - MARGIN, y, { align: 'right' });
+    } else {
+      doc.setTextColor(0, 80, 117);
+      doc.text(
+        `Part B Total: ${pracSummary.marksObtained} / ${pracSummary.marksAvailable} Marks (${pracPct}%)`,
+        PAGE_WIDTH - MARGIN,
+        y,
+        { align: 'right' }
+      );
+    }
+
+    doc.setFillColor(255, 88, 0);
+    doc.rect(MARGIN, y + 2.6, 26, 0.8, 'F');
+    y += 7;
 
     for (let idx = 0; idx < practicalResults.length; idx++) {
       const q = practicalResults[idx];
-      y = checkPageBreak(doc, y, 45);
 
-      doc.setFillColor(248, 250, 252);
+      // Measure every dynamic element upfront so card border encloses all text without clipping
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.8);
+      const challengeTitleLines = doc.splitTextToSize(`Challenge ${idx + 1}: ${q.topic} — ${q.concept}`, 140);
+      const headerHeight = Math.max(6.2, challengeTitleLines.length * 3.5 + 2.5);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.9);
+      const criteriaMeasured = (q.criterionResults || []).map((crit) => ({
+        crit,
+        lines: doc.splitTextToSize(`• ${crit.description}`, 136),
+      }));
+      const criteriaHeight = criteriaMeasured.reduce((sum, item) => sum + item.lines.length * 3.2 + 0.6, 0);
+
+      let fbLines: string[] = [];
+      let fbBoxHeight = 0;
+      if (q.instructorFeedback) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.1);
+        fbLines = doc.splitTextToSize(q.instructorFeedback, CONTENT_WIDTH - 12);
+        fbBoxHeight = 4.4 + fbLines.length * 3.3 + 1.2;
+      } else if (q.isPendingReview) {
+        fbBoxHeight = 5.4;
+      }
+
+      const cardHeight =
+        headerHeight +
+        1.6 +
+        criteriaHeight +
+        (fbBoxHeight > 0 ? fbBoxHeight + 1.6 : 1.0);
+
+      y = checkPageBreak(doc, y, cardHeight + 2);
+
+      // Outer Challenge Card background (rounded 1.6mm ~ 4.5pt)
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(MARGIN, y, CONTENT_WIDTH, cardHeight, 1.6, 1.6, 'F');
+
+      // Card Header Strip (rounded top corners matching outer radius + crisp flat bottom edge)
+      doc.setFillColor(241, 245, 249);
+      doc.roundedRect(MARGIN, y, CONTENT_WIDTH, headerHeight, 1.6, 1.6, 'F');
+      doc.rect(MARGIN, y + headerHeight - 1.8, CONTENT_WIDTH, 1.8, 'F');
+
       doc.setDrawColor(226, 232, 240);
-      doc.rect(MARGIN, y, CONTENT_WIDTH, 8, 'FD');
+      doc.setLineWidth(0.25);
+      doc.line(MARGIN, y + headerHeight, PAGE_WIDTH - MARGIN, y + headerHeight);
+
+      // Continuous rounded outer border around the complete card
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(MARGIN, y, CONTENT_WIDTH, cardHeight, 1.6, 1.6, 'D');
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.5);
+      doc.setFontSize(7.8);
       doc.setTextColor(15, 23, 42);
-      doc.text(`Challenge #${idx + 1}: ${q.topic} — ${q.concept}`, MARGIN + 3, y + 5.5);
+      let chTitleY = y + 4.3;
+      for (const line of challengeTitleLines) {
+        doc.text(line, MARGIN + 3.5, chTitleY);
+        chTitleY += 3.5;
+      }
 
       const pScoreText = q.isPendingReview
-        ? 'Pending Instructor Review'
-        : `${q.marksAwarded} / ${q.marksAvailable} Points`;
-      doc.setTextColor(q.isPendingReview ? 180 : 0, q.isPendingReview ? 83 : 80, q.isPendingReview ? 9 : 117);
-      doc.text(pScoreText, PAGE_WIDTH - MARGIN - 3, y + 5.5, { align: 'right' });
-      y += 10;
+        ? 'Pending Review'
+        : `${q.marksAwarded} / ${q.marksAvailable} Marks`;
+      const scoreColor = q.isPendingReview
+        ? [180, 83, 9]
+        : q.marksAwarded === q.marksAvailable
+        ? [5, 150, 105]
+        : q.marksAwarded > 0
+        ? [0, 80, 117]
+        : [185, 28, 28];
+      doc.setTextColor(scoreColor[0], scoreColor[1], scoreColor[2]);
+      doc.text(pScoreText, PAGE_WIDTH - MARGIN - 3.5, y + 4.3, { align: 'right' });
 
-      // Rubric criteria list
-      if (q.criterionResults && q.criterionResults.length > 0) {
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.5);
-        doc.setTextColor(71, 85, 105);
-        doc.text('Grading Rubric Criteria:', MARGIN + 3, y);
-        y += 4;
-
-        for (const crit of q.criterionResults) {
-          y = checkPageBreak(doc, y, 5);
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(7);
-          doc.setTextColor(51, 65, 85);
-          doc.text(`- ${crit.description}`, MARGIN + 5, y);
-          doc.setFont('helvetica', 'bold');
-          doc.text(`${crit.marksAwarded} / ${crit.maxMarks} pts`, PAGE_WIDTH - MARGIN - 5, y, { align: 'right' });
-          y += 4.5;
+      // Rubric Criteria Rows
+      let critY = y + headerHeight + 3.6;
+      for (const item of criteriaMeasured) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.9);
+        doc.setTextColor(51, 65, 85);
+        let rowY = critY;
+        for (const cLine of item.lines) {
+          doc.text(cLine, MARGIN + 4, rowY);
+          rowY += 3.2;
         }
+
+        const unit = item.crit.maxMarks === 1 ? 'pt' : 'pts';
+        const markLabel = q.isPendingReview
+          ? `Pending (${item.crit.maxMarks} ${unit})`
+          : `${item.crit.marksAwarded} / ${item.crit.maxMarks} ${unit}`;
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.9);
+        doc.setTextColor(q.isPendingReview ? 180 : 30, q.isPendingReview ? 83 : 41, q.isPendingReview ? 9 : 59);
+        doc.text(markLabel, PAGE_WIDTH - MARGIN - 4, critY, { align: 'right' });
+
+        critY += item.lines.length * 3.2 + 0.6;
       }
 
-      // Instructor Qualitative Feedback
+      // Full Wrapped Instructor Feedback or Pending Notice inside card (rounded supporting strip)
       if (q.instructorFeedback) {
-        y = checkPageBreak(doc, y, 14);
-        doc.setFillColor(255, 243, 236); // #FFF3EC
+        const fbY = y + cardHeight - fbBoxHeight - 1.2;
+        doc.setFillColor(255, 247, 242);
         doc.setDrawColor(255, 216, 194);
-        doc.rect(MARGIN, y, CONTENT_WIDTH, 12, 'FD');
+        doc.setLineWidth(0.25);
+        doc.roundedRect(MARGIN + 3, fbY, CONTENT_WIDTH - 6, fbBoxHeight, RADIUS_SUPPORT, RADIUS_SUPPORT, 'FD');
 
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.5);
-        doc.setTextColor(204, 70, 0); // #CC4600
-        doc.text('Instructor Constructive Feedback:', MARGIN + 3, y + 4.5);
+        doc.setFontSize(7.1);
+        doc.setTextColor(204, 70, 0);
+        doc.text('Instructor Feedback:', MARGIN + 5.2, fbY + 3.6);
 
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.5);
-        doc.setTextColor(15, 23, 42);
-        const fbLines = doc.splitTextToSize(q.instructorFeedback, CONTENT_WIDTH - 6);
-        doc.text(fbLines[0] || '', MARGIN + 3, y + 9);
-        y += 15;
-      } else {
-        y += 3;
+        doc.setFontSize(7.1);
+        doc.setTextColor(30, 41, 59);
+        let fLineY = fbY + 6.9;
+        for (const fLine of fbLines) {
+          doc.text(fLine, MARGIN + 5.2, fLineY);
+          fLineY += 3.3;
+        }
+      } else if (q.isPendingReview) {
+        const fbY = y + cardHeight - fbBoxHeight - 1.2;
+        doc.setFillColor(255, 251, 235);
+        doc.setDrawColor(252, 211, 77);
+        doc.setLineWidth(0.25);
+        doc.roundedRect(MARGIN + 3, fbY, CONTENT_WIDTH - 6, fbBoxHeight, RADIUS_SUPPORT, RADIUS_SUPPORT, 'FD');
+
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(6.9);
+        doc.setTextColor(146, 64, 14);
+        doc.text(
+          'Instructor Feedback: Rubric marks and written comments will appear once grading is completed.',
+          MARGIN + 5.2,
+          fbY + 3.7
+        );
       }
+
+      y += cardHeight + 2.3;
     }
   }
 
-  // Final Authorization Block
-  const issuedDate = new Date().toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  // Final Authorization Block (placed cleanly beneath practical challenges on Page 3)
   addAuthorizationSection(doc, y, {
     studentReference: report.studentReference || report.studentId,
-    issuedDate,
+    issuedDate: issuedDateStr,
   });
 
-  // Add Footers to all pages
+  // Add Footers across all generated pages
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);

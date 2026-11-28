@@ -21,6 +21,7 @@ This document records the chronological development history, completed engineeri
 | **Supabase Initial Client Setup** | Installed `@supabase/supabase-js` & `@supabase/ssr`, added `src/utils/supabase/` helpers, `GET /api/health/supabase`, and `.env.example` placeholders | ✅ **COMPLETED** |
 | **Preview Fix, Instructor Auth & Seed Cleanup** | Synchronous sandboxed HTML/CSS live preview, server-verified `ci_instructor_auth`, and 3-scenario seed replacement | ✅ **COMPLETED** |
 | **Official Instructor Identity & PDF Signature** | Embedded exact `signature.png` (3:2 ratio) and Mohammed Daniyal authorization block in Student & Instructor PDFs | ✅ **COMPLETED** |
+| **Student Report Card Refinement (Iter. 2 & Final)** | Reconciled objective/practical scoring, grouped 15-topic feedback, atomic 3-page pagination, rounded panels, & live `signature.png` reload | ✅ **COMPLETED** |
 | **Priority 4** | Advanced Cohort Analytics (Item difficulty index, discrimination index) | ⏳ Backlog |
 | **Priority 5** | Cloud Database Migration to Live Supabase Instance (When deploying to Vercel) | Planned |
 
@@ -152,16 +153,22 @@ This document records the chronological development history, completed engineeri
 - **Unmodified Handwritten Signature (`signature.png`):** Loaded `signature.png` directly with native IHDR pixel dimension parsing (`1536x1024`, aspect ratio `1.5:1`), lossless `FAST` PNG embedding, matched card background fill (`#FDFFFF`), clean baseline divider, `outputFileTracingIncludes` in `next.config.js`, and fixed Page 1 examination title wrapping.
 - **Automated Verification (`tests/pdf-authorization.test.ts`):** Added 3 tests verifying raw `signature.png` integrity/dimensions, exact authorization text, and zero prohibited labels across both PDF generators (`testTimeout: 15000` in `vitest.config.mjs`).
 
+### Student Report Card Refinement (Iteration 2 & Final Layout Polish) ✅
+- **Reconciled Objective vs Practical Reporting:** Separated `summary.objective` (30 questions / 70 marks) from `summary.practical` (5 challenges / 30 marks) in `src/lib/evaluation/evaluator.ts` and `src/types/question.ts` so partial practicals never skew Part A counts or display `0 / 30` when pending.
+- **Plain-Language Grouped Diagnostics (`src/lib/pdf/student-report-diagnostics.ts`):** Merged topic aliases (`Display Mechanics`, `Flexbox`, `CSS Layout Systems`) cleanly into 15 canonical topics grouped under 3 curriculum modules, guaranteed disjoint Strengths ($\ge 80\%$) vs Areas to Improve ($< 65\%$), and surfaced 2–3 concrete syllabus revision steps.
+- **3-Page Pagination Fix & Subtle Rounded Panels (`src/lib/pdf/report-generator.ts`):** Tuned Page 2 vertical spacing and added atomic pre-measurement (`totalRecsHeight`) for short recommendation lists so all 3 recommendations sit together on Page 2 without an orphaned Page 3; applied consistent subtle rounded corners (`~5.1 pt` major / `~3.4 pt` supporting) across panels while keeping tables rectangular; removed module-level signature caching in `getSignatureAsset()` so root `signature.png` is always read fresh at generation time.
+
 ---
 
 ## 3. Automated Test Verification Results
 
-All 106 unit, integration, security, and lifecycle tests pass:
+All 113 unit, integration, security, PDF, and lifecycle tests pass:
 - `tests/question-engine.test.ts`: **31 passed**
 - `tests/credentials.test.ts`: **16 passed**
 - `tests/supabase-setup.test.ts`: **12 passed**
 - `tests/exam-blueprint.test.ts`: **9 passed**
 - `tests/question-content.test.ts`: **8 passed**
+- `tests/student-report-card.test.ts`: **7 passed**
 - `tests/preview.test.ts`: **7 passed**
 - `tests/evaluation-reporting.test.ts`: **6 passed**
 - `tests/instructor-auth.test.ts`: **5 passed**
@@ -170,6 +177,6 @@ All 106 unit, integration, security, and lifecycle tests pass:
 - `tests/seed-scenarios.test.ts`: **2 passed**
 - `tests/submission-flow.test.ts`: **1 passed**
 - `tests/lifecycle.test.ts`: **1 passed** (End-to-End full lifecycle)
-- **Total: 106 passed (0 failures across 13 test suites)**
+- **Total: 113 passed (0 failures across 14 test suites)**
 - **TypeScript Typecheck:** 0 errors (`tsc --noEmit`)
 - **Next.js Production Build:** 21 routes + Middleware compiled cleanly
