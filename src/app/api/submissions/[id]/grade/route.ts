@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { ExamRepository } from '@/lib/data/exam-repository';
 import { requireInstructorApi } from '@/lib/security/instructor-auth';
+import { omitServerSubmissionSecrets } from '@/lib/security/student-attempt-auth';
 
 export async function POST(
   request: Request,
@@ -14,29 +15,25 @@ export async function POST(
     const body = await request.json();
 
     if (body.action === 'finalize') {
-      const submission = ExamRepository.finalizeGrading(id);
-      const { accessCodeHash, accessCodeSalt, ...safeSubmission } = submission;
-      return NextResponse.json({ success: true, submission: safeSubmission });
+      const submission = await ExamRepository.finalizeGrading(id);
+      return NextResponse.json({ success: true, submission: omitServerSubmissionSecrets(submission) });
     }
 
     if (body.action === 'publish') {
-      const submission = ExamRepository.publishResult(id);
-      const { accessCodeHash, accessCodeSalt, ...safeSubmission } = submission;
-      return NextResponse.json({ success: true, submission: safeSubmission });
+      const submission = await ExamRepository.publishResult(id);
+      return NextResponse.json({ success: true, submission: omitServerSubmissionSecrets(submission) });
     }
 
     if (body.action === 'reopen') {
-      const submission = ExamRepository.reopenResult(id, body.reason);
-      const { accessCodeHash, accessCodeSalt, ...safeSubmission } = submission;
-      return NextResponse.json({ success: true, submission: safeSubmission });
+      const submission = await ExamRepository.reopenResult(id, body.reason);
+      return NextResponse.json({ success: true, submission: omitServerSubmissionSecrets(submission) });
     }
 
     if (body.action === 'regenerate_access_code') {
-      const { submission, newAccessCode } = ExamRepository.regenerateAccessCode(id);
-      const { accessCodeHash, accessCodeSalt, ...safeSubmission } = submission;
+      const { submission, newAccessCode } = await ExamRepository.regenerateAccessCode(id);
       return NextResponse.json({
         success: true,
-        submission: safeSubmission,
+        submission: omitServerSubmissionSecrets(submission),
         newAccessCode, // Returned ONCE to instructor for direct communication to student
       });
     }
@@ -49,11 +46,10 @@ export async function POST(
       );
     }
 
-    const result = ExamRepository.gradePracticalQuestion(id, questionId, criteriaMarks, feedback);
-    const { accessCodeHash, accessCodeSalt, ...safeSubmission } = result.submission;
+    const result = await ExamRepository.gradePracticalQuestion(id, questionId, criteriaMarks, feedback);
     return NextResponse.json({
       success: true,
-      submission: safeSubmission,
+      submission: omitServerSubmissionSecrets(result.submission),
       report: result.report
     });
   } catch (error: any) {

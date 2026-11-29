@@ -2,11 +2,19 @@ import fs from 'fs';
 import path from 'path';
 import { ExamRepository } from '../src/lib/data/exam-repository';
 
-export function resetDatabase(options: { silent?: boolean } = {}) {
-  // Safety guard against accidental production reset
-  if (process.env.NODE_ENV === 'production') {
+import { getActivePersistenceDriver } from '../src/utils/supabase/admin';
+
+export async function resetDatabase(options: { silent?: boolean } = {}) {
+  // Safety guard against accidental production or unintended remote Supabase reset
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
     throw new Error(
       'CRITICAL: Refusing to reset database in production environment (NODE_ENV=production).'
+    );
+  }
+  const activeDriver = getActivePersistenceDriver();
+  if (activeDriver === 'supabase' && process.env.ALLOW_SUPABASE_TEST_RESET !== '1') {
+    throw new Error(
+      'CRITICAL: Refusing to wipe remote Supabase database without ALLOW_SUPABASE_TEST_RESET=1.'
     );
   }
 
@@ -49,8 +57,8 @@ export function resetDatabase(options: { silent?: boolean } = {}) {
   }
 
   // Reset repository stores
-  ExamRepository.resetSubmissions();
-  ExamRepository.resetExamsToDefault();
+  await ExamRepository.resetSubmissions();
+  await ExamRepository.resetExamsToDefault();
 
   // Clean local credentials file if present
   const credsFile = path.resolve(process.cwd(), '.test-credentials.json');
@@ -76,10 +84,9 @@ export function resetDatabase(options: { silent?: boolean } = {}) {
 
 // Direct execution from CLI
 if (require.main === module || process.argv[1]?.endsWith('reset-test-db.ts')) {
-  try {
-    resetDatabase();
-  } catch (err: any) {
-    console.error('❌ Reset failed:', err.message);
+  resetDatabase().catch((err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('❌ Reset failed:', message);
     process.exit(1);
-  }
+  });
 }

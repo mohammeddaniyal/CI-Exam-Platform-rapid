@@ -52,7 +52,8 @@
 CI-Exam-Platform/
 ├── .data/                      # Local JSON persistence (gitignored)
 │   ├── exams.json              # Published and draft examination definitions
-│   └── submissions.json        # Candidate submissions, answers, and evaluations
+│   ├── submissions.json        # Candidate submissions, answers, and evaluations
+│   └── session-events.json     # Append-only live session activity & violation history
 ├── docs/                       # Authoritative Technical Documentation
 │   ├── ARCHITECTURE.md         # System design and component interactions
 │   ├── DATABASE.md             # Persistence schemas (Local file store & Supabase PostgreSQL)
@@ -71,39 +72,41 @@ CI-Exam-Platform/
 │   ├── app/                    # Next.js App Router routes
 │   │   ├── instructor/         # Protected Instructor Portal (/instructor/*)
 │   │   │   ├── login/          # Instructor access key sign-in page
-│   │   │   └── (portal)/       # Auth-gated exams & submissions grading suite
+│   │   │   └── (portal)/       # Auth-gated Server Component wrappers (exams, monitor, settings, grading, new exam) + loading boundary
 │   │   ├── exam/
 │   │   │   └── [id]/           # Candidate examination flow
-│   │   │       ├── page.tsx    # Candidate entry & credential generator screen
-│   │   │       ├── take/       # Active exam interface (7-section dynamic layout)
+│   │   │       ├── page.tsx    # Server-rendered candidate entry passing ExamSummary to Client Component
+│   │   │       ├── take/       # Interactive exam workspace (heartbeats, Focus Mode, dual editors)
 │   │   │       └── result/     # Submission status / published scorecard route
 │   │   ├── check-result/       # Candidate self-service result portal
 │   │   ├── api/                # Server-side REST API handlers
 │   │   │   ├── instructor/auth/# Access key verification & session cookie API
-│   │   │   ├── exams/          # Exam CRUD and sanitized student payloads
-│   │   │   ├── submissions/    # Start, autosave, finalize & instructor grading
+│   │   │   ├── exams/          # Exam CRUD, settings, pause/extend & live monitor payload
+│   │   │   ├── submissions/    # Start, autosave, finalize, heartbeat/focus, control & grading
 │   │   │   ├── results/        # Credential verification endpoint
 │   │   │   └── reports/        # jsPDF streaming endpoint
 │   │   ├── layout.tsx          # Root HTML skeleton
 │   │   └── page.tsx            # Candidate & instructor gateway homepage
 │   ├── components/             # Reusable UI component library
 │   │   ├── exam/               # Shared LiveCodePreview sandbox component
-│   │   ├── instructor/         # Portal Sign Out & grading controls
+│   │   ├── instructor/         # Sign Out, Live Monitor status badges & SessionControlPanel
 │   │   └── ui/                 # Buttons, cards, badges
 │   ├── lib/                    # Core business logic and engines
 │   │   ├── data/               # ExamRepository (persistence abstraction)
 │   │   ├── evaluation/         # Auto-grader and rubric scoring engine
 │   │   ├── preview/            # Sandboxed preview document builder & validator
 │   │   ├── security/           # Student credentials & instructor session auth
+│   │   ├── session/            # Server-authoritative session state machine & timers
 │   │   ├── testing/            # Three-scenario dev seeder (non-production)
 │   │   └── pdf/                # jsPDF report generation templates
 │   ├── middleware.ts           # Edge route protection for /instructor/**
 │   └── types/                  # TypeScript type contracts
-│       ├── exam.ts             # Exam, section, and submission interfaces
+│       ├── exam.ts             # Exam, section, session lifecycle & submission interfaces
 │       └── question.ts         # Question, rubric, and evaluation interfaces
 ├── supabase/                   # Supabase database migrations
 │   └── migrations/
-│       └── 20261124000001_initial_schema.sql # Production PostgreSQL schema
+│       ├── 20261124000001_initial_schema.sql      # Production PostgreSQL core schema
+│       └── 20261128000001_live_session_control.sql# Live session monitor & Focus Mode schema
 ├── tests/                      # Automated test suite
 │   ├── credentials.test.ts     # Credential generation and hashing tests
 │   ├── evaluation-lifecycle.test.ts # Two-phase grading lifecycle tests
@@ -193,14 +196,14 @@ To prevent client-side inspection vulnerabilities:
 - Correct answers exist solely on the server and are evaluated server-side.
 
 ### 4.3 Brute-Force Rate Limiting
-- The `/api/results/verify` endpoint tracks failed attempts per Student Reference Number and IP.
-- Accounts are locked for 15 minutes after 5 consecutive failed verification attempts.
-- Constant-time verification comparisons prevent timing attacks.
+- Both `POST /api/results/verify` and `POST /api/instructor/auth` enforce persistent atomic rate limiting against `public.rate_limit_buckets` (`fn_check_rate_limit`, `fn_record_rate_limit_failure`, `fn_clear_rate_limit`) when the active driver is `supabase`, falling back only in Vitest/non-prod `file`/`memory` mode (`src/lib/security/rate-limiter.ts`).
+- Client IP extraction respects Vercel reverse-proxy headers (`x-vercel-forwarded-for` first, then `x-forwarded-for`, `x-real-ip`).
+- Candidate verification enforces dual buckets: 5 failed attempts per `(clientIp, reference)` and 20 failed attempts per `clientIp` per 15 minutes (`429 Too Many Requests` + constant-cost dummy `scrypt`).
 
 ### 4.4 Server-Verified Instructor Portal Protection
 - **Environment-Configured Secret:** `INSTRUCTOR_ACCESS_KEY` is evaluated strictly on the server (never bundled in `NEXT_PUBLIC_*` variables or returned by API responses). Production builds fail closed (`503`) if `INSTRUCTOR_ACCESS_KEY` is missing.
 - **Key-Bound Signed Session Cookie:** `POST /api/instructor/auth` validates candidate keys via fixed-length SHA-256 constant-time comparison and sets `ci_instructor_auth` (`HttpOnly`, `SameSite=Lax`, `Secure` in production) signed with HMAC-SHA256 and bound to a key fingerprint (`kf`) so rotating `INSTRUCTOR_ACCESS_KEY` immediately invalidates existing sessions.
-- **Defense-in-Depth Enforcement:** Enforced in Next.js Edge middleware (`src/middleware.ts`), Server Component portal layout (`src/app/instructor/(portal)/layout.tsx`), and every instructor API endpoint (`/api/exams`, `PUT /api/exams/[id]`, `GET /api/submissions`, `POST /api/submissions/[id]/grade`, `GET /api/reports/[submissionId]?type=instructor`, and privileged fields of `GET /api/submissions/[id]`).
+- **Defense-in-Depth Enforcement:** Enforced in Next.js Edge middleware (`src/middleware.ts`), Server Component portal layout & `requireInstructorServerSession()` (`src/app/instructor/(portal)/layout.tsx`, `src/lib/security/instructor-server.ts`), and every instructor API endpoint (`/api/exams`, `PUT /api/exams/[id]`, `GET /api/submissions`, `POST /api/submissions/[id]/grade`, `GET /api/reports/[submissionId]?type=instructor`, and privileged fields of `GET /api/submissions/[id]`). Also keeps `SAMPLE_QUESTIONS` strictly server-side (`listApprovedQuestionBankSummaries()`) so `/instructor/exams/new` never ships canonical answer keys or explanations in client bundles.
 - **Rate Limiting:** Protects `POST /api/instructor/auth` against brute-force guesses (max 5 failed attempts per 15-minute window per client IP, returning HTTP `429`).
 
 ---
@@ -220,4 +223,14 @@ Official reports are generated server-side using `jsPDF` (`src/lib/pdf/report-ge
 - **Brand Compliance:** Strictly branded as **Code Impact**.
 - **Student Performance Report:** Includes student credentials, overall score, grade classification, section-by-section breakdown, and category mastery levels.
 - **Instructor Audit Log:** Includes complete question-by-question breakdown, candidate answers, rubric criteria marks, and instructor feedback notes.
-- **Security Guard:** `/api/reports/[submissionId]?type=student` returns HTTP 403 Forbidden if `evaluationStatus !== 'published'`. Instructors can download audit logs at any time.
+- **Security Guard:** `/api/reports/[submissionId]?type=student` returns HTTP `401 Unauthorized` without valid `ci_result_auth` or instructor auth, and `403 Forbidden` if `evaluationStatus !== 'published'` or disqualified.
+
+---
+
+## 7. Async Repository Adapter & Fail-Closed Production Architecture
+
+- **Unified Async Facade (`src/lib/data/exam-repository.ts`):** Every method across registration, active session heartbeats/focus events, autosave, finalization, live controls, grading, publication, and reporting is async and routes through `getExamRepositoryAdapter()`.
+- **Adapter Implementations:**
+  - `SupabasePostgresAdapter` (`src/lib/data/adapters/supabase-postgres-adapter.ts`): Uses server-only `createAdminClient()` (`SUPABASE_SERVICE_ROLE_KEY`), M:N `exam_section_questions` mapping, and 26 transactional PostgreSQL RPCs including optimistic answer-stamp verification (`fn_commit_finalized_submission` with `staleRetry`) so complex 8-type scoring logic stays unified in `evaluator.ts`.
+  - `LocalFileExamAdapter` (`src/lib/data/adapters/local-file-adapter.ts`): Dev JSON (`file`) and Vitest (`memory`) adapter that throws immediately if invoked in production.
+- **Strict Production Isolation:** `getActivePersistenceDriver()` forces `'supabase'` when `NODE_ENV=production` or `VERCEL=1`, rejects unconfigured/placeholder `SUPABASE_SERVICE_ROLE_KEY`, never falls back silently to `.data/` JSON or `globalThis` on database failures, and is never imported in `'use client'` modules.

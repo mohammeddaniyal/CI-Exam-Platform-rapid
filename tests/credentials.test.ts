@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   generateStudentReference,
@@ -69,10 +70,10 @@ describe('Phase 1: Cryptographic Credentials & Identity Architecture', () => {
   });
 
   describe('3. Memory-Hard scrypt Hashing & Constant-Time Verification', () => {
-    it('hashes access code with unique salt on every invocation', () => {
+    it('hashes access code with unique salt on every invocation', async () => {
       const code = '7K9P-X2MD';
-      const hash1 = hashAccessCode(code);
-      const hash2 = hashAccessCode(code);
+      const hash1 = await hashAccessCode(code);
+      const hash2 = await hashAccessCode(code);
 
       expect(hash1.hash).toBeDefined();
       expect(hash1.salt).toBeDefined();
@@ -84,38 +85,57 @@ describe('Phase 1: Cryptographic Credentials & Identity Architecture', () => {
       expect(hash1.hash).not.toBe(hash2.hash);
     });
 
-    it('verifies valid candidate code against stored scrypt hash and salt', () => {
+    it('verifies valid candidate code against stored scrypt hash and salt', async () => {
       const code = generatePrivateAccessCode();
-      const { hash, salt } = hashAccessCode(code);
+      const { hash, salt } = await hashAccessCode(code);
 
       // Exact match
-      expect(verifyAccessCode(code, hash, salt)).toBe(true);
+      expect(await verifyAccessCode(code, hash, salt)).toBe(true);
 
       // Case-insensitive & hyphen-agnostic match
       const unhyphenated = normalizeAccessCode(code).toLowerCase();
-      expect(verifyAccessCode(unhyphenated, hash, salt)).toBe(true);
+      expect(await verifyAccessCode(unhyphenated, hash, salt)).toBe(true);
     });
 
-    it('rejects incorrect access codes in constant time', () => {
+    it('preserves full compatibility with previously stored scrypt hashes and handles concurrent async verification cleanly', async () => {
+      const legacyCode = '7K9P-X2MD';
+      const normalized = normalizeAccessCode(legacyCode);
+      const legacySalt = '00112233445566778899aabbccddeeff';
+      const legacyHash = crypto
+        .scryptSync(normalized, legacySalt, 64, { N: 16384, r: 8, p: 1 })
+        .toString('hex');
+
+      const codes = ['7K9P-X2MD', '2B3C-4D5E', '9X8Y-7W6Z', '4M5N-6P7Q'];
+      const generatedHashes = await Promise.all(codes.map((c) => hashAccessCode(c)));
+      const checks = await Promise.all([
+        verifyAccessCode(legacyCode, legacyHash, legacySalt),
+        verifyAccessCode('WRONG-CODE', legacyHash, legacySalt),
+        ...generatedHashes.map((entry, idx) => verifyAccessCode(codes[idx], entry.hash, entry.salt)),
+      ]);
+
+      expect(checks).toEqual([true, false, true, true, true, true]);
+    });
+
+    it('rejects incorrect access codes in constant time', async () => {
       const code = '7K9P-X2MD';
       const wrongCode = '8M3Q-Y4NP';
-      const { hash, salt } = hashAccessCode(code);
+      const { hash, salt } = await hashAccessCode(code);
 
-      expect(verifyAccessCode(wrongCode, hash, salt)).toBe(false);
-      expect(verifyAccessCode('7K9P-X2ME', hash, salt)).toBe(false); // 1 character difference
+      expect(await verifyAccessCode(wrongCode, hash, salt)).toBe(false);
+      expect(await verifyAccessCode('7K9P-X2ME', hash, salt)).toBe(false); // 1 character difference
     });
 
-    it('safely handles empty or malformed inputs without throwing', () => {
-      expect(verifyAccessCode('', '', '')).toBe(false);
-      expect(verifyAccessCode('invalid', 'short', 'salt')).toBe(false);
+    it('safely handles empty or malformed inputs without throwing', async () => {
+      expect(await verifyAccessCode('', '', '')).toBe(false);
+      expect(await verifyAccessCode('invalid', 'short', 'salt')).toBe(false);
     });
   });
 
   describe('4. ExamRepository Credential Lifecycle & Invariants', () => {
     let examId: string;
 
-    beforeEach(() => {
-      const exam = ExamRepository.createExam({
+    beforeEach(async () => {
+      const exam = await ExamRepository.createExam({
         title: 'Phase 1 Credential Lifecycle Test Exam',
         description: 'Verifying automatic credentials and access code security.',
         instructions: 'Test instructions',
@@ -133,8 +153,8 @@ describe('Phase 1: Cryptographic Credentials & Identity Architecture', () => {
       examId = exam.id;
     });
 
-    it('automatically assigns unique Student Reference Number and scrypt credentials on registration', () => {
-      const result = ExamRepository.startSubmission(examId, {
+    it('automatically assigns unique Student Reference Number and scrypt credentials on registration', async () => {
+      const result = await ExamRepository.startSubmission(examId, {
         studentName: 'Jordan Vance',
         studentEmail: 'jordan.vance@example.com'
       });
@@ -146,15 +166,15 @@ describe('Phase 1: Cryptographic Credentials & Identity Architecture', () => {
       expect(result.accessCodeSalt).toBeDefined();
 
       // Verify that the plaintext access code can be validated against the stored hash
-      expect(verifyAccessCode(result.accessCode, result.accessCodeHash!, result.accessCodeSalt!)).toBe(true);
+      expect(await verifyAccessCode(result.accessCode, result.accessCodeHash!, result.accessCodeSalt!)).toBe(true);
     });
 
-    it('CRITICAL SECURITY INVARIANT: never persists plaintext access code in repository store', () => {
-      const result = ExamRepository.startSubmission(examId, {
+    it('CRITICAL SECURITY INVARIANT: never persists plaintext access code in repository store', async () => {
+      const result = await ExamRepository.startSubmission(examId, {
         studentName: 'Taylor Morgan'
       });
 
-      const retrieved = ExamRepository.getSubmission(result.id);
+      const retrieved = await ExamRepository.getSubmission(result.id);
       expect(retrieved).toBeDefined();
       // Plaintext accessCode must NOT exist on retrieved submission from storage
       expect((retrieved as any).accessCode).toBeUndefined();
@@ -163,32 +183,32 @@ describe('Phase 1: Cryptographic Credentials & Identity Architecture', () => {
       expect(retrieved?.accessCodeSalt).toBeDefined();
     });
 
-    it('retrieves submission by Student Reference Number', () => {
-      const result = ExamRepository.startSubmission(examId, {
+    it('retrieves submission by Student Reference Number', async () => {
+      const result = await ExamRepository.startSubmission(examId, {
         studentName: 'Morgan Riley'
       });
 
-      const found = ExamRepository.getSubmissionByReference(result.studentReference);
+      const found = await ExamRepository.getSubmissionByReference(result.studentReference);
       expect(found).toBeDefined();
       expect(found?.id).toBe(result.id);
       expect(found?.studentName).toBe('Morgan Riley');
 
       // Normalization check: lowercase lookup succeeds
-      const lowerFound = ExamRepository.getSubmissionByReference(result.studentReference.toLowerCase());
+      const lowerFound = await ExamRepository.getSubmissionByReference(result.studentReference.toLowerCase());
       expect(lowerFound?.id).toBe(result.id);
     });
 
-    it('enforces idempotency when clientAttemptKey is provided on network retry', () => {
+    it('enforces idempotency when clientAttemptKey is provided on network retry', async () => {
       const attemptKey = `att-test-${Date.now()}`;
 
       // First call
-      const sub1 = ExamRepository.startSubmission(examId, {
+      const sub1 = await ExamRepository.startSubmission(examId, {
         studentName: 'Casey Diaz',
         clientAttemptKey: attemptKey
       });
 
       // Simulated network retry with identical attempt key
-      const sub2 = ExamRepository.startSubmission(examId, {
+      const sub2 = await ExamRepository.startSubmission(examId, {
         studentName: 'Casey Diaz',
         clientAttemptKey: attemptKey
       });
@@ -199,12 +219,12 @@ describe('Phase 1: Cryptographic Credentials & Identity Architecture', () => {
       expect(sub2.isExistingAttempt).toBe(true);
     });
 
-    it('rejects registration with missing or empty student name', () => {
-      expect(() => {
+    it('rejects registration with missing or empty student name', async () => {
+      await expect(
         ExamRepository.startSubmission(examId, {
           studentName: '   '
-        });
-      }).toThrow('Student name is required');
+        })
+      ).rejects.toThrow('Student name is required');
     });
   });
 });

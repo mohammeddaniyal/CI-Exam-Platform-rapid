@@ -3,13 +3,13 @@ import path from 'path';
 import { resetDatabase } from './reset-test-db';
 import { seedThreeDevelopmentScenarios, SeededScenarioSummary } from '../src/lib/testing/dev-scenarios';
 
-export function seedTestDatabase(): SeededScenarioSummary[] {
+export async function seedTestDatabase(): Promise<SeededScenarioSummary[]> {
   if (process.env.NODE_ENV === 'production') {
     throw new Error('Refusing to seed database in production environment.');
   }
 
-  resetDatabase({ silent: true });
-  const seededRecords = seedThreeDevelopmentScenarios();
+  await resetDatabase({ silent: true });
+  const seededRecords = await seedThreeDevelopmentScenarios();
 
   const credsPath = path.resolve(process.cwd(), '.test-credentials.json');
   fs.writeFileSync(credsPath, JSON.stringify(seededRecords, null, 2), 'utf-8');
@@ -42,10 +42,9 @@ export function seedTestDatabase(): SeededScenarioSummary[] {
 }
 
 if (require.main === module || process.argv[1]?.endsWith('seed-test-db.ts')) {
-  try {
-    seedTestDatabase();
-  } catch (err: any) {
-    console.error('Seeding failed:', err.message);
+  seedTestDatabase().catch((err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('Seeding failed:', message);
     process.exit(1);
-  }
+  });
 }

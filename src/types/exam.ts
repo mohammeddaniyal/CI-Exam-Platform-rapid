@@ -1,6 +1,102 @@
-import { Question, QuestionDomain, QuestionType, StudentAnswer } from './question';
+import {
+  Question,
+  QuestionDomain,
+  QuestionEvaluationResult,
+  QuestionType,
+  SectionBreakdownItem,
+  StudentAnswer,
+} from './question';
 
 export type ExamStatus = 'draft' | 'published' | 'closed';
+
+export type SessionStatus =
+  | 'waiting'
+  | 'active'
+  | 'paused'
+  | 'disconnected'
+  | 'suspended'
+  | 'submitted'
+  | 'force_submitted'
+  | 'expired'
+  | 'disqualified';
+
+export type ConnectionStatus = 'connected' | 'disconnected';
+export type PausePolicy = 'freeze_timer' | 'keep_running';
+export type ViolationPolicy = 'warn_and_flag' | 'auto_submit_on_second';
+
+export interface ExamFocusModeConfig {
+  enabled: boolean;
+  requireFullscreen: boolean;
+  violationPolicy: ViolationPolicy;
+  allowReentry: boolean;
+  maxWarningsBeforeFlag: number;
+}
+
+export interface SessionIntervention {
+  id: string;
+  type:
+    | 'extend_time'
+    | 'global_extend_time'
+    | 'pause_exam'
+    | 'resume_exam'
+    | 'suspend'
+    | 'resume_session'
+    | 'force_submit'
+    | 'disqualify';
+  actor: 'instructor' | 'system';
+  instructorId?: string;
+  reason: string;
+  additionalMinutes?: number;
+  previousDeadline?: string;
+  newDeadline?: string;
+  timestamp: string;
+}
+
+export interface InstructorSessionNote {
+  id: string;
+  text: string;
+  createdAt: string;
+  instructorId?: string;
+}
+
+export type SessionEventType =
+  | 'student_entered'
+  | 'exam_started'
+  | 'rules_acknowledged'
+  | 'heartbeat_received'
+  | 'tab_hidden'
+  | 'tab_visible'
+  | 'fullscreen_exited'
+  | 'fullscreen_entered'
+  | 'navigation_attempt'
+  | 'duplicate_tab_detected'
+  | 'connection_lost'
+  | 'connection_restored'
+  | 'instructor_extended_time'
+  | 'instructor_paused_exam'
+  | 'instructor_resumed_exam'
+  | 'instructor_suspended_session'
+  | 'instructor_resumed_session'
+  | 'instructor_force_submitted'
+  | 'instructor_disqualified'
+  | 'instructor_updated_exam_config'
+  | 'instructor_added_note'
+  | 'student_submitted'
+  | 'auto_submitted_violation'
+  | 'exam_expired';
+
+export interface SessionEvent {
+  id: string;
+  examId: string;
+  submissionId?: string;
+  sessionId?: string;
+  studentReference?: string;
+  type: SessionEventType;
+  timestamp: string;
+  actor: 'student' | 'instructor' | 'system';
+  metadata?: Record<string, unknown>;
+  countedAsViolation?: boolean;
+}
 
 /**
  * Represents a dynamically configured section within an examination.
@@ -50,6 +146,17 @@ export interface Exam {
   updatedAt: string;
   publishedAt?: string;
   closedAt?: string;
+  accessEnabled?: boolean;
+  startsAt?: string;
+  endsAt?: string;
+  isPaused?: boolean;
+  pausedAt?: string;
+  totalPausedMs?: number;
+  pausePolicy?: PausePolicy;
+  globalExtensionMinutes?: number;
+  heartbeatIntervalSeconds?: number;
+  staleThresholdSeconds?: number;
+  focusMode?: ExamFocusModeConfig;
 }
 
 /**
@@ -86,6 +193,39 @@ export interface SanitizedQuestion {
   practicalCriteria?: Array<{ id: string; description: string; marks: number }>;
 }
 
+export interface ExamAvailability {
+  available: boolean;
+  code?: 'unpublished' | 'disabled' | 'not_started' | 'window_ended';
+  reason?: string;
+}
+
+export interface StudentExamSectionSummary {
+  id: string;
+  title: string;
+  description?: string;
+  order: number;
+  questionCount: number;
+  marks?: number;
+}
+
+export interface StudentExamSummary {
+  examId: string;
+  title: string;
+  description: string;
+  instructions: string;
+  durationMinutes: number;
+  totalMarks: number;
+  questionCount: number;
+  sections: StudentExamSectionSummary[];
+  accessEnabled?: boolean;
+  startsAt?: string;
+  endsAt?: string;
+  isPaused?: boolean;
+  pausePolicy?: PausePolicy;
+  focusMode?: ExamFocusModeConfig;
+  availability?: ExamAvailability;
+}
+
 export interface StudentExamSession {
   examId: string;
   title: string;
@@ -95,6 +235,64 @@ export interface StudentExamSession {
   totalMarks: number;
   sections?: ExamSection[];
   questions: SanitizedQuestion[];
+  accessEnabled?: boolean;
+  startsAt?: string;
+  endsAt?: string;
+  isPaused?: boolean;
+  pausePolicy?: PausePolicy;
+  heartbeatIntervalSeconds?: number;
+  staleThresholdSeconds?: number;
+  focusMode?: ExamFocusModeConfig;
+  availability?: ExamAvailability;
+}
+
+export interface SubmissionListSummary {
+  id: string;
+  examId: string;
+  studentReference: string;
+  studentName: string;
+  studentEmail?: string;
+  studentId?: string;
+  startedAt: string;
+  submittedAt?: string;
+  status: ExamSubmission['status'];
+  evaluationStatus?: ExamSubmission['evaluationStatus'];
+  isPendingReview?: boolean;
+  sessionStatus?: SessionStatus;
+  flaggedForReview?: boolean;
+  violationCount?: number;
+  marksObtained?: number;
+  autoMarksObtained?: number;
+  manualMarksObtained?: number;
+  totalMarks: number;
+  percentage?: number;
+  passed?: boolean;
+  resultVersion?: number;
+  publishedAt?: string;
+}
+
+export interface InstructorSubmissionExamMeta {
+  id: string;
+  title: string;
+  sections: ExamSection[];
+  passingPercentage?: number;
+  status: ExamStatus;
+}
+
+export interface InstructorSubmissionAuditSummary {
+  sectionSummaries: SectionBreakdownItem[];
+  practicalQuestions: QuestionEvaluationResult[];
+  objectiveQuestionCount: number;
+}
+
+export interface ExamBuilderQuestionSummary {
+  id: string;
+  domain: QuestionDomain;
+  type: QuestionType;
+  topic: string;
+  marks: number;
+  sourceFile: string;
+  statementPreview: string;
 }
 
 export interface StudentDetails {
@@ -102,6 +300,7 @@ export interface StudentDetails {
   studentEmail?: string;
   clientAttemptKey?: string;
   studentId?: string; // Optional alias maintained for report backward-compatibility
+  authorizedAttemptSubmissionId?: string; // Internal server check when caller already holds valid attempt cookie
 }
 
 export interface PracticalGradeRecord {
@@ -123,9 +322,36 @@ export interface ExamSubmission {
   clientAttemptKey?: string;       // Client-generated idempotency key to prevent duplicate attempts
   accessCodeHash?: string;         // Server-only scrypt hash of Private Access Code
   accessCodeSalt?: string;         // Server-only unique cryptographic salt
+  attemptSecretHash?: string;      // Server-only SHA-256 hash binding HttpOnly ci_attempt_auth cookie
   startedAt: string;
   submittedAt?: string;
-  deadlineAt: string;              // Server-authoritative submission deadline
+  deadlineAt: string;              // Server-authoritative submission deadline (equals effectiveDeadlineAt)
+  sessionId?: string;              // Unique persistent session ID linked to this attempt
+  sessionStatus?: SessionStatus;   // Authoritative live examination session lifecycle state
+  originalDeadlineAt?: string;     // Initial deadline computed when attempt started
+  effectiveDeadlineAt?: string;    // Current deadline after global/individual extensions and pause freezes
+  lastHeartbeatAt?: string;
+  lastActivityAt?: string;
+  pausedAt?: string;
+  pausedAccumulatedMs?: number;
+  violationCount?: number;
+  lastViolationAt?: string;
+  lastViolationIncidentKey?: string;
+  flaggedForReview?: boolean;
+  rulesAcknowledgedAt?: string;
+  fullscreenActive?: boolean;
+  connectionStatus?: ConnectionStatus;
+  activeTabToken?: string;
+  suspensionReason?: string;
+  disqualifiedReason?: string;
+  disqualifiedAt?: string;
+  disqualifiedBy?: string;
+  forceSubmittedReason?: string;
+  forceSubmittedAt?: string;
+  forceSubmittedBy?: string;
+  autoSubmittedReason?: string;
+  interventions?: SessionIntervention[];
+  instructorNotes?: InstructorSessionNote[];
   answers: Record<string, StudentAnswer>;
   practicalGrades?: Record<string, PracticalGradeRecord>; // questionId -> grade record
   status: 'in_progress' | 'submitted' | 'evaluated';
@@ -159,5 +385,6 @@ export interface RegistrationResult {
   submission: ExamSubmission;
   studentReference: string;
   accessCode: string;
+  attemptSecret?: string;
   isExistingAttempt?: boolean;
 }

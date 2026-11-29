@@ -5,14 +5,14 @@ import { SAMPLE_QUESTIONS } from '../src/data/sample-questions';
 describe('Examination Lifecycle & Student Experience Engine', () => {
   const approvedQ = SAMPLE_QUESTIONS.filter(q => q.status === 'approved');
 
-  it('allows instructor to create an examination with approved questions', () => {
+  it('allows instructor to create an examination with approved questions', async () => {
     const selectedIds = approvedQ.slice(0, 3).map(q => q.id);
     const expectedMarks = selectedIds.reduce((sum, id) => {
       const q = approvedQ.find(item => item.id === id);
       return sum + (q ? q.marks : 0);
     }, 0);
 
-    const exam = ExamRepository.createExam({
+    const exam = await ExamRepository.createExam({
       title: 'HTML Basics Unit Test',
       description: 'Introductory test on document structure and headings.',
       instructions: 'Answer all 3 questions.',
@@ -29,8 +29,8 @@ describe('Examination Lifecycle & Student Experience Engine', () => {
     expect(exam.status).toBe('draft');
   });
 
-  it('rejects creating an examination with unapproved or nonexistent questions', () => {
-    expect(() => {
+  it('rejects creating an examination with unapproved or nonexistent questions', async () => {
+    await expect(
       ExamRepository.createExam({
         title: 'Invalid Exam',
         description: 'Test',
@@ -38,13 +38,13 @@ describe('Examination Lifecycle & Student Experience Engine', () => {
         durationMinutes: 30,
         status: 'draft',
         questionIds: ['NONEXISTENT-QUESTION-ID'],
-      });
-    }).toThrow(/does not exist/i);
+      })
+    ).rejects.toThrow(/does not exist/i);
   });
 
-  it('publishes a draft examination and enables student access', () => {
+  it('publishes a draft examination and enables student access', async () => {
     const selectedIds = approvedQ.slice(0, 2).map(q => q.id);
-    const exam = ExamRepository.createExam({
+    const exam = await ExamRepository.createExam({
       title: 'CSS Box Model Quiz',
       description: 'Testing margin and padding.',
       instructions: 'Complete in 15 mins.',
@@ -55,19 +55,19 @@ describe('Examination Lifecycle & Student Experience Engine', () => {
 
     expect(exam.status).toBe('draft');
 
-    const published = ExamRepository.publishExam(exam.id);
+    const published = await ExamRepository.publishExam(exam.id);
     expect(published.status).toBe('published');
     expect(published.publishedAt).toBeDefined();
 
     // Verify student payload is available
-    const studentPayload = ExamRepository.getStudentExamPayload(exam.id);
+    const studentPayload = await ExamRepository.getStudentExamPayload(exam.id);
     expect(studentPayload).toBeDefined();
     expect(studentPayload?.questions.length).toBe(2);
   });
 
-  it('guarantees that student payload is strictly sanitized (NO answer keys or explanations)', () => {
+  it('guarantees that student payload is strictly sanitized (NO answer keys or explanations)', async () => {
     const selectedIds = ['HTML-D01-S02-001', 'HTML-D02-S03-001'];
-    const exam = ExamRepository.createExam({
+    const exam = await ExamRepository.createExam({
       title: 'Sanitization Test Exam',
       description: 'Testing payload security.',
       instructions: 'No cheating.',
@@ -76,7 +76,7 @@ describe('Examination Lifecycle & Student Experience Engine', () => {
       questionIds: selectedIds,
     });
 
-    const payload = ExamRepository.getStudentExamPayload(exam.id)!;
+    const payload = (await ExamRepository.getStudentExamPayload(exam.id))!;
     expect(payload).toBeDefined();
 
     for (const q of payload.questions) {
@@ -95,8 +95,8 @@ describe('Examination Lifecycle & Student Experience Engine', () => {
     }
   });
 
-  it('supports complete student submission workflow with autosave, refresh persistence, and evaluation', () => {
-    const exam = ExamRepository.createExam({
+  it('supports complete student submission workflow with autosave, refresh persistence, and evaluation', async () => {
+    const exam = await ExamRepository.createExam({
       title: 'Full Workflow Test Exam',
       description: 'Integration test.',
       instructions: 'Go through.',
@@ -107,7 +107,7 @@ describe('Examination Lifecycle & Student Experience Engine', () => {
     });
 
     // 1. Student starts exam
-    const submission = ExamRepository.startSubmission(exam.id, {
+    const submission = await ExamRepository.startSubmission(exam.id, {
       studentName: 'Morgan Smith',
       studentEmail: 'morgan@example.com',
       studentId: 'STU-99',
@@ -118,27 +118,27 @@ describe('Examination Lifecycle & Student Experience Engine', () => {
     expect(submission.deadlineAt).toBeDefined();
 
     // 2. Student answers Question 1 (Correct)
-    ExamRepository.saveAnswer(submission.id, {
+    await ExamRepository.saveAnswer(submission.id, {
       questionId: 'HTML-D01-S02-001',
       value: 'B',
       markedForReview: false,
     });
 
     // 3. Student answers Question 2 (Wrong) and marks for review
-    ExamRepository.saveAnswer(submission.id, {
+    await ExamRepository.saveAnswer(submission.id, {
       questionId: 'CSS-D05-S03-001',
       value: 'A',
       markedForReview: true,
     });
 
     // 4. Verify refresh persistence by reading back from repository
-    const fetched = ExamRepository.getSubmission(submission.id)!;
+    const fetched = (await ExamRepository.getSubmission(submission.id))!;
     expect(fetched.answers['HTML-D01-S02-001'].value).toBe('B');
     expect(fetched.answers['CSS-D05-S03-001'].value).toBe('A');
     expect(fetched.answers['CSS-D05-S03-001'].markedForReview).toBe(true);
 
     // 5. Finalize submission
-    const { submission: finalized, report } = ExamRepository.finalizeSubmission(submission.id);
+    const { submission: finalized, report } = await ExamRepository.finalizeSubmission(submission.id);
 
     expect(finalized.status).toBe('evaluated');
     expect(finalized.submittedAt).toBeDefined();
@@ -151,16 +151,16 @@ describe('Examination Lifecycle & Student Experience Engine', () => {
     expect(report.summary.incorrectCount).toBe(1);
 
     // 6. Prevent duplicate submission
-    expect(() => {
-      ExamRepository.finalizeSubmission(submission.id);
-    }).toThrow(/already been submitted/i);
+    await expect(
+      ExamRepository.finalizeSubmission(submission.id)
+    ).rejects.toThrow(/already been submitted/i);
 
     // 7. Prevent modifying answers after submission
-    expect(() => {
+    await expect(
       ExamRepository.saveAnswer(submission.id, {
         questionId: 'CSS-D05-S03-001',
         value: 'B',
-      });
-    }).toThrow(/already submitted/i);
+      })
+    ).rejects.toThrow(/already submitted/i);
   });
 });

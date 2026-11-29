@@ -12,7 +12,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "db:reset:test": "tsx scripts/reset-test-db.ts",
-    "db:seed:test": "tsx scripts/seed-test-db.ts"
+    "db:seed:test": "tsx scripts/seed-test-db.ts",
+    "db:sync:supabase": "tsx scripts/sync-questions-and-default-exam.ts",
+    "db:import:supabase": "tsx scripts/import-local-json-to-supabase.ts"
   },
   "keywords": [],
   "author": "",

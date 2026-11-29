@@ -31,8 +31,8 @@ describe('Official Instructor Identity & Signature PDF Integration', () => {
     });
   });
 
-  it('embeds the signature image and official authorization block consistently in both Student and Instructor PDFs', () => {
-    const exam = ExamRepository.createExam({
+  it('embeds the signature image and official authorization block consistently in both Student and Instructor PDFs', async () => {
+    const exam = await ExamRepository.createExam({
       title: 'Signature Verification Exam',
       description: 'Verifies instructor authorization block rendering.',
       instructions: 'Complete exam.',
@@ -41,18 +41,18 @@ describe('Official Instructor Identity & Signature PDF Integration', () => {
       status: 'draft',
       questionIds: ['HTML-D01-S02-001', 'CSS-D15-S02-001'],
     });
-    ExamRepository.publishExam(exam.id);
+    await ExamRepository.publishExam(exam.id);
 
-    const sub = ExamRepository.startSubmission(exam.id, {
+    const sub = await ExamRepository.startSubmission(exam.id, {
       studentName: 'Aarav Sharma',
       studentEmail: 'aarav@example.com',
     });
-    ExamRepository.saveAnswer(sub.id, { questionId: 'HTML-D01-S02-001', value: 'B' });
-    ExamRepository.saveAnswer(sub.id, { questionId: 'CSS-D15-S02-001', value: 'var(--brand-color)' });
-    ExamRepository.finalizeSubmission(sub.id);
+    await ExamRepository.saveAnswer(sub.id, { questionId: 'HTML-D01-S02-001', value: 'B' });
+    await ExamRepository.saveAnswer(sub.id, { questionId: 'CSS-D15-S02-001', value: 'var(--brand-color)' });
+    await ExamRepository.finalizeSubmission(sub.id);
 
-    const storedSub = ExamRepository.getSubmission(sub.id)!;
-    const report = ExamRepository.getEvaluationReport(sub.id);
+    const storedSub = (await ExamRepository.getSubmission(sub.id))!;
+    const report = await ExamRepository.getEvaluationReport(sub.id);
 
     const studentPdfBytes = generateStudentReportPDF(report, exam);
     const instructorPdfBytes = generateInstructorReportPDF(report, exam, storedSub);

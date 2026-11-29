@@ -90,8 +90,8 @@ describe('60-Minute / 100-Mark Examination Blueprint & Practical Redesign Verifi
     expect(summary.practicalSolvingMinutes).toBe(PRACTICAL_TARGET_TIME_MINUTES);
   });
 
-  it('exposes dual HTML & CSS starter code safely in sanitized student payload', () => {
-    const payload = ExamRepository.getStudentExamPayload(EXAM_ID)!;
+  it('exposes dual HTML & CSS starter code safely in sanitized student payload', async () => {
+    const payload = (await ExamRepository.getStudentExamPayload(EXAM_ID))!;
     expect(payload).toBeDefined();
     expect(payload.totalMarks).toBe(100);
     expect(payload.durationMinutes).toBe(60);
@@ -106,8 +106,8 @@ describe('60-Minute / 100-Mark Examination Blueprint & Practical Redesign Verifi
     }
   });
 
-  it('maps sections, marks, and total duration consistently for the 60-minute / 100-mark exam', () => {
-    const exam = ExamRepository.getExam(EXAM_ID)!;
+  it('maps sections, marks, and total duration consistently for the 60-minute / 100-mark exam', async () => {
+    const exam = (await ExamRepository.getExam(EXAM_ID))!;
     expect(exam).toBeDefined();
     expect(exam.durationMinutes).toBe(60);
     expect(ACTIVE_EXAM_DURATION_MINUTES).toBe(OBJECTIVE_TARGET_TIME_MINUTES + PRACTICAL_TARGET_TIME_MINUTES);
@@ -145,10 +145,10 @@ describe('60-Minute / 100-Mark Examination Blueprint & Practical Redesign Verifi
     }
   });
 
-  it('distinguishes unattempted vs attempted practicals, never treats pending practicals as final zero, and reaches 100 marks cleanly', () => {
-    const exam = ExamRepository.getExam(EXAM_ID)!;
+  it('distinguishes unattempted vs attempted practicals, never treats pending practicals as final zero, and reaches 100 marks cleanly', async () => {
+    const exam = (await ExamRepository.getExam(EXAM_ID))!;
     const allQIds = exam.sections.flatMap(s => s.questionIds);
-    const canonicalQuestions = allQIds.map(id => ExamRepository.getQuestionById(id)!);
+    const canonicalQuestions = (await Promise.all(allQIds.map(id => ExamRepository.getQuestionById(id)))).map(q => q!);
 
     // 1. Submit all 30 objective questions cleanly and leave practicals unattempted
     const objectiveOnlyAnswers: StudentAnswer[] = canonicalQuestions
@@ -265,8 +265,8 @@ describe('60-Minute / 100-Mark Examination Blueprint & Practical Redesign Verifi
     expect(gradedPracSection.unansweredCount).toBe(3); // CSS-D06, CSS-D09, CSS-D12 had empty code
   });
 
-  it('exposes selection manifest clearly distinguishing active vs unused bank questions', () => {
-    const summary = ExamRepository.getQuestionSelectionSummary();
+  it('exposes selection manifest clearly distinguishing active vs unused bank questions', async () => {
+    const summary = await ExamRepository.getQuestionSelectionSummary();
     expect(summary.objectiveQuestionCount).toBe(30);
     expect(summary.practicalQuestionCount).toBe(5);
     expect(summary.unusedBankQuestionCount).toBe(21);
@@ -274,7 +274,7 @@ describe('60-Minute / 100-Mark Examination Blueprint & Practical Redesign Verifi
     expect(summary.objectiveMarks).toBe(70);
     expect(summary.practicalMarks).toBe(30);
     expect(summary.totalMarks).toBe(100);
-    expect(ExamRepository.getActiveExamQuestions().length).toBe(35);
-    expect(ExamRepository.getUnusedBankQuestions().length).toBe(21);
+    expect((await ExamRepository.getActiveExamQuestions()).length).toBe(35);
+    expect((await ExamRepository.getUnusedBankQuestions()).length).toBe(21);
   });
 });

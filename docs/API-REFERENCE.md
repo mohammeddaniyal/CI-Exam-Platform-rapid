@@ -87,9 +87,11 @@
 - **Response (201 Created):** Returns created exam object.
 - **Errors:** `400 Bad Request` if title, duration, or sections are missing.
 
-### 2.3 Get Student Examination Payload
-- **Route:** `GET /api/exams/[id]`
-- **Description:** Returns a sanitized exam payload specifically prepared for candidate testing. Correct answers, rubrics, and explanations are stripped.
+### 2.3 Get Student Examination Payload / Lightweight Summary
+- **Route:** `GET /api/exams/[id]` (optional query: `?summary=1`)
+- **Description:**
+  - Default (`GET /api/exams/[id]`): Returns the full sanitized exam payload specifically prepared for active testing (`/exam/[id]/take`). Correct answers, canonical ordering sequences, and explanations are stripped.
+  - Summary mode (`GET /api/exams/[id]?summary=1`): Returns lightweight landing metadata (`examId`, `title`, `description`, `instructions`, `durationMinutes`, `totalMarks`, `questionCount`, section counts, availability, pause state, and Focus Mode disclosure) without the full question bank array.
 - **Response (200 OK):**
   ```json
   {
@@ -116,15 +118,48 @@
   }
   ```
 
-### 2.4 Update / Publish Examination (Instructor Only — Requires `ci_instructor_auth`)
+### 2.4 Update, Configure & Control Examination (Instructor Only — Requires `ci_instructor_auth`)
 - **Route:** `PUT /api/exams/[id]`
-- **Request Body:**
-  ```json
-  {
-    "action": "publish"
-  }
-  ```
-- **Response (200 OK):** Returns updated exam object.
+- **Actions:**
+  - `{ "action": "publish" }`: Publishes examination.
+  - `{ "action": "update_settings", "settings": { ... } }`: Updates timing, availability (`accessEnabled`, `startsAt`, `endsAt`), instructions, `pausePolicy`, heartbeat intervals, and `focusMode`. Rejects structural `questionIds`/`sections` edits once student attempts exist (`409 Conflict`) unless paused with `confirmStructuralChange: true` + `structuralChangeReason`.
+  - `{ "action": "pause", "reason": "..." }` / `{ "action": "resume", "reason": "..." }`: Globally pauses or resumes the examination and shifts frozen deadlines under `freeze_timer`.
+  - `{ "action": "extend_global_time", "additionalMinutes": 10, "reason": "..." }`: Extends `effectiveDeadlineAt` across all non-terminal sessions.
+  - `{ "action": "close", "reason": "..." }`: Closes examination and disables new student entry.
+
+### 2.5 Lightweight Examination Settings Snapshot (Instructor Only — Requires `ci_instructor_auth`)
+- **Route:** `GET /api/exams/[id]/settings`
+- **Description:** Returns `{ exam, config, availability, overview }` (`totalRegistered`, `activeCount`, `pausedCount`, `suspendedCount`) for `/instructor/exams/[id]/settings` without loading student sessions, event feeds, or running deadline expiration sweeps (`401 Unauthorized` without instructor session).
+
+### 2.6 Live Examination Monitor Snapshot (Instructor Only — Requires `ci_instructor_auth`)
+- **Route:** `GET /api/exams/[id]/monitor`
+- **Description:** Returns `{ exam, config, availability, overview, sessions, recentEvents }` for polling dashboards (`401 Unauthorized` without instructor session).
+
+---
+
+## 2A. Live Student Session & Individual Control APIs
+
+### 2A.1 Student Session Lifecycle, Heartbeats & Focus Mode
+- **Authentication:** Requires `ci_attempt_auth` HttpOnly cookie (or `ci_instructor_auth` for `GET`). Missing/invalid cookie returns `401 Unauthorized`.
+- **Active-Tab Ownership:** Once `activeTabToken` is claimed, `tabId` is mandatory on `enter`, `heartbeat`, and `violation` (`403` missing, `409` superseded); only `claim_tab` transfers ownership.
+- **Route:** `GET /api/submissions/[id]/session?tabId=...`
+- **Route:** `POST /api/submissions/[id]/session`
+- **Actions:**
+  - `{ "action": "enter", "tabId": "...", "rulesAcknowledged": true, "fullscreenActive": true }`: Transitions `waiting -> active` and locks `activeTabToken` (never silently overwrites another tab's claim).
+  - `{ "action": "heartbeat", "tabId": "..." }`: Refreshes `lastHeartbeatAt`, recovers `disconnected -> active`, and detects tab conflicts or expired deadlines.
+  - `{ "action": "claim_tab", "tabId": "..." }`: Transfers active ownership to current tab (`Continue Examination in This Tab`).
+  - `{ "action": "violation", "type": "tab_hidden" | "tab_visible" | "fullscreen_exited" | "fullscreen_entered" | "navigation_attempt", "tabId": "...", "incidentId": "..." }`: Logs focus/navigation events cleanly (navigation attempts are logged with `countedAsViolation: false` and never trigger penalties).
+  - `{ "action": "navigation_attempt", "tabId": "...", "trigger": "...", "incidentId": "..." }`: Records an intercepted browser Back/Forward/shortcut attempt (`countedAsViolation: false`) without affecting `violationCount`, answers, or deadline.
+
+### 2A.2 Individual Instructor Interventions & Private Notes (Instructor Only — Requires `ci_instructor_auth`)
+- **Route:** `GET /api/submissions/[id]/control`: Returns `{ submission, exam, snapshot, events, interventions, instructorNotes }`.
+- **Route:** `POST /api/submissions/[id]/control`
+- **Actions:**
+  - `{ "action": "extend_time", "additionalMinutes": 10, "reason": "..." }`
+  - `{ "action": "suspend", "reason": "..." }` / `{ "action": "resume", "reason": "..." }`
+  - `{ "action": "force_submit", "confirm": true, "reason": "..." }`
+  - `{ "action": "disqualify", "confirm": true, "reason": "..." }`
+  - `{ "action": "add_note", "note": "..." }` (`instructorNotes` are never returned by student endpoints).
 
 ---
 
@@ -133,7 +168,7 @@
 ### 3.1 List Submissions (Instructor Only — Requires `ci_instructor_auth`)
 - **Route:** `GET /api/submissions`
 - **Query Parameters:** `examId` (optional filter)
-- **Description:** Returns candidate submissions. Credential hashes and salts are stripped. Returns `401 Unauthorized` without a valid instructor session.
+- **Description:** Returns lightweight submission list summaries for `/instructor/submissions` (`id`, `examId`, `studentReference`, `studentName`, `studentEmail`, `studentId`, `startedAt`, `submittedAt`, `status`, `evaluationStatus`, `isPendingReview`, `sessionStatus`, `flaggedForReview`, `violationCount`, `marksObtained`, `autoMarksObtained`, `manualMarksObtained`, `totalMarks`, `percentage`, `passed`, `resultVersion`, `publishedAt`). Omits heavy/sensitive fields (`answers`, `practicalGrades`, `interventions`, `instructorNotes`, `accessCodeHash`, `accessCodeSalt`, `activeTabToken`). Returns `401 Unauthorized` without a valid instructor session.
 - **Response (200 OK):**
   ```json
   {
@@ -182,10 +217,12 @@
   *(Note: `accessCode` is returned exactly once during initialization).*
 
 ### 3.3 Get Submission Details (Scoped by Role)
-- **Route:** `GET /api/submissions/[id]`
+- **Route:** `GET /api/submissions/[id]` (optional query: `?tabId=...` or header `x-session-tab-id`)
+- **Authentication:** Requires `ci_instructor_auth`, `ci_attempt_auth` (for unpublished in-progress/under-evaluation attempts), or signed `ci_result_auth` (for published scorecards). Unauthenticated callers receive `401 Unauthorized`. Published requests holding only `ci_attempt_auth` receive `403 Forbidden` until credential verification issues `ci_result_auth`.
 - **Description:**
   - When authenticated with `ci_instructor_auth`: returns full `{ submission, exam, report }` for instructor review.
-  - When called publicly by the candidate UI: while unpublished, returns only in-progress/pending status metadata and saved answers (strips `exam`, `report`, `practicalGrades`, and scores); when published, returns published summary + section breakdown only (no canonical answer keys or explanations).
+  - When authenticated as attempt owner while unpublished: returns in-progress/pending status metadata, saved answers, and tab-aware `session` snapshot (strips `exam`, `report`, `practicalGrades`, and scores).
+  - When published and authorized with `ci_result_auth`: returns published summary + section breakdown only (no canonical answer keys or explanations).
 - **Response (200 OK):**
   ```json
   {
@@ -312,8 +349,8 @@
 
 ### 5.1 Verify Credentials & Fetch Official Result
 - **Route:** `POST /api/results/verify`
-- **Description:** Allows candidates to securely verify their Student Reference Number and Private Access Code.
-- **Rate Limit:** 5 failed attempts per reference number per 15-minute window.
+- **Description:** Allows candidates to securely verify their Student Reference Number and Private Access Code using constant-cost async `scrypt` verification. Upon published verification, issues an HMAC-SHA256 `ci_result_auth` `HttpOnly` cookie bound to `(submissionId, resultVersion, exp)`.
+- **Rate Limit:** Dual-bucket protection: max 5 failed attempts per `(clientIp, reference)` AND max 20 failed attempts per `clientIp` per 15-minute window (`429 Too Many Requests` + `Retry-After`, generic error wording; backed by PostgreSQL `public.rate_limit_buckets` under `supabase` persistence driver and prioritizing `x-vercel-forwarded-for`).
 - **Request Body:**
   ```json
   {
@@ -357,8 +394,17 @@
 - **Route:** `GET /api/reports/[submissionId]?type=student|instructor`
 - **Description:** Generates and streams an official Code Impact PDF report.
 - **Security Check:**
-  - If `type=student`: Blocked with `403 Forbidden` if result is not published.
+  - If `type=student`: Requires valid HMAC-signed `ci_result_auth` `HttpOnly` cookie matching `submissionId` and current `resultVersion` (or valid `ci_instructor_auth` instructor session), returning `401 Unauthorized` when missing/invalid/expired/reopened-stale, and `403 Forbidden` if disqualified or unpublished.
   - If `type=instructor`: Requires valid `ci_instructor_auth` instructor session cookie (`401 Unauthorized` otherwise).
 - **Response (200 OK):**
   - `Content-Type`: `application/pdf`
   - `Content-Disposition`: `attachment; filename="Code-Impact-Student-Report-Alex_Morgan-sub-123.pdf"`
+
+---
+
+## 7. Health & Persistence Diagnostics API
+
+### 7.1 Verify Supabase & Persistence Configuration
+- **Route:** `GET /api/health/supabase`
+- **Description:** Non-destructive health check verifying public Supabase configuration, service reachability, PostgreSQL schema readiness, and non-secret runtime persistence/security flags (`persistence: { driver, isProductionMode, serviceRoleConfigured, productionAuthReady, productionDatabaseReady }`). Never leaks URLs, keys, or secrets.
+- **Status Codes:** `200 OK` when Supabase Auth responds (`healthy` or `service_reachable_no_tables`); `503 Service Unavailable` when unconfigured or unreachable.

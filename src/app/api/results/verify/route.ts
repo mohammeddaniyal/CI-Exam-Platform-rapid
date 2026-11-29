@@ -1,35 +1,34 @@
 import { NextResponse } from 'next/server';
 import { ExamRepository } from '@/lib/data/exam-repository';
-import { verifyAccessCode, normalizeStudentReference, normalizeAccessCode } from '@/lib/security/credentials';
+import {
+  verifyAccessCode,
+  normalizeStudentReference,
+  normalizeAccessCode,
+} from '@/lib/security/credentials';
+import {
+  RESULT_AUTH_COOKIE_NAME,
+  createResultAuthToken,
+  getResultCookieOptions,
+} from '@/lib/security/result-auth';
+import {
+  checkResultVerifyRateLimit,
+  clearResultVerifyRateLimit,
+  getClientRateLimitKey,
+  recordFailedResultVerifyAttempt,
+} from '@/lib/security/rate-limiter';
+import { getAuthSigningSecret, toSafeClientErrorMessage } from '@/lib/security/config-validation';
 
-// Simple in-memory rate-limiter: max 5 failed attempts per IP/reference in 15 minutes
-const failedAttemptsMap = new Map<string, { count: number; lockedUntil: number }>();
-
-function checkRateLimit(key: string): boolean {
-  const record = failedAttemptsMap.get(key);
-  if (!record) return true;
-  if (Date.now() > record.lockedUntil) {
-    failedAttemptsMap.delete(key);
-    return true;
-  }
-  return record.count < 5;
-}
-
-function recordFailedAttempt(key: string) {
-  const now = Date.now();
-  const record = failedAttemptsMap.get(key) || { count: 0, lockedUntil: now + 15 * 60 * 1000 };
-  record.count += 1;
-  record.lockedUntil = now + 15 * 60 * 1000;
-  failedAttemptsMap.set(key, record);
-}
-
-function clearFailedAttempts(key: string) {
-  failedAttemptsMap.delete(key);
-}
+// Preformatted dummy hash+salt so missing references still execute full async scrypt cost
+const DUMMY_SCRYPT_HASH = '0'.repeat(128);
+const DUMMY_SCRYPT_SALT = '0'.repeat(32);
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
+    }
+
     const { studentReference, accessCode } = body;
 
     if (!studentReference || !accessCode) {
@@ -41,44 +40,66 @@ export async function POST(request: Request) {
 
     const normRef = normalizeStudentReference(String(studentReference));
     const normCode = normalizeAccessCode(String(accessCode));
+    const clientIp = getClientRateLimitKey(request);
 
-    // Rate-limiting check
-    if (!checkRateLimit(normRef)) {
+    // Rate-limiting check across both (clientIp, studentReference) and (clientIp)
+    const rateLimit = await checkResultVerifyRateLimit(clientIp, normRef);
+    if (!rateLimit.allowed) {
       return NextResponse.json(
-        { error: 'Too many failed verification attempts. Please wait 15 minutes before trying again.' },
-        { status: 429 }
+        {
+          error: 'Too many failed verification attempts. Please wait 15 minutes before trying again.',
+          retryAfterSeconds: rateLimit.retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) },
+        }
       );
     }
 
     // Lookup submission by student reference
-    const submission = ExamRepository.getSubmissionByReference(normRef);
+    const submission = await ExamRepository.getSubmissionByReference(normRef);
 
-    // Constant-time check: if submission not found or lacks hash, return generic error
+    // Constant-time & constant-cost verification: always execute scrypt work before failing
     if (!submission || !submission.accessCodeHash || !submission.accessCodeSalt) {
-      recordFailedAttempt(normRef);
+      await verifyAccessCode('2345-6789', DUMMY_SCRYPT_HASH, DUMMY_SCRYPT_SALT);
+      await recordFailedResultVerifyAttempt(clientIp, normRef);
       return NextResponse.json(
         { error: 'Unable to verify these credentials. Please check your details and try again.' },
         { status: 401 }
       );
     }
 
-    // Verify access code using scrypt and constant-time comparison
-    const isValid = verifyAccessCode(normCode, submission.accessCodeHash, submission.accessCodeSalt);
+    const isValid = await verifyAccessCode(
+      normCode,
+      submission.accessCodeHash,
+      submission.accessCodeSalt
+    );
 
     if (!isValid) {
-      recordFailedAttempt(normRef);
+      await recordFailedResultVerifyAttempt(clientIp, normRef);
       return NextResponse.json(
         { error: 'Unable to verify these credentials. Please check your details and try again.' },
         { status: 401 }
       );
     }
 
-    // Valid credentials: clear failed attempts
-    clearFailedAttempts(normRef);
+    // Valid credentials: clear IP+reference failure bucket
+    await clearResultVerifyRateLimit(clientIp, normRef);
 
-    const exam = ExamRepository.getExam(submission.examId);
+    const exam = await ExamRepository.getExam(submission.examId);
 
-    // Check if result has been published
+    if (submission.sessionStatus === 'disqualified') {
+      return NextResponse.json({
+        status: 'disqualified',
+        studentName: submission.studentName,
+        studentReference: submission.studentReference,
+        examTitle: exam?.title || 'Examination',
+        message: 'This examination attempt was disqualified by the instructor and cannot be published.',
+      });
+    }
+
+    // Never issue result access tokens or leak scores while result is unpublished
     if (submission.evaluationStatus !== 'published') {
       return NextResponse.json({
         status: 'under_evaluation',
@@ -89,8 +110,19 @@ export async function POST(request: Request) {
       });
     }
 
-    // Result is published: return authorized result payload and set secure cookie
-    const report = ExamRepository.getEvaluationReport(submission.id);
+    if (!getAuthSigningSecret()) {
+      return NextResponse.json(
+        { error: 'Result verification service is not configured on the server.' },
+        { status: 503 }
+      );
+    }
+
+    const resultToken = await createResultAuthToken(
+      submission.id,
+      submission.resultVersion || 1
+    );
+
+    const report = await ExamRepository.getEvaluationReport(submission.id);
 
     // Sanitize report so students cannot inspect un-administered items or private admin notes
     const sanitizedReport = {
@@ -109,28 +141,29 @@ export async function POST(request: Request) {
         report?.sectionSummaries ||
         (report?.sectionBreakdown ? Object.values(report.sectionBreakdown) : []),
       topicBreakdown: report?.topicBreakdown
-        ? Object.entries(report.topicBreakdown).map(([topic, d]: any) => ({
-            topic,
-            domain: d.domain,
-            totalQuestions: d.questionsCount,
-            marksAvailable: d.marksAvailable,
-            marksAwarded: d.marksObtained,
-            percentage: d.percentage,
-          }))
+        ? Object.entries(report.topicBreakdown).map(([topic, d]: [string, any]) => ({
+          topic,
+          domain: d.domain,
+          totalQuestions: d.questionsCount,
+          marksAvailable: d.marksAvailable,
+          marksAwarded: d.marksObtained,
+          percentage: d.percentage,
+        }))
         : [],
       strengths: report?.strengths || [],
-      revisionAreas: report?.weakAreas || report?.revisionAreas || [],
-      practicalResults: report?.questionResults
-        ?.filter((q: any) => q.type === 'practical')
-        ?.map((q: any) => ({
-          questionId: q.questionId,
-          topic: q.topic,
-          concept: q.concept,
-          marksAvailable: q.marksAvailable,
-          marksAwarded: q.marksAwarded,
-          criteria: q.criterionResults,
-          feedback: submission.practicalGrades?.[q.questionId]?.feedback,
-        })) || [],
+      revisionAreas: report?.weakAreas || [],
+      practicalResults:
+        report?.questionResults
+          ?.filter((q: any) => q.type === 'practical')
+          ?.map((q: any) => ({
+            questionId: q.questionId,
+            topic: q.topic,
+            concept: q.concept,
+            marksAvailable: q.marksAvailable,
+            marksAwarded: q.marksAwarded,
+            criteria: q.criterionResults,
+            feedback: submission.practicalGrades?.[q.questionId]?.feedback,
+          })) || [],
     };
 
     const response = NextResponse.json({
@@ -140,19 +173,12 @@ export async function POST(request: Request) {
       result: sanitizedReport,
     });
 
-    // Set secure HttpOnly session cookie authorizing result access for this submission
-    response.cookies.set('ci_result_auth', `${submission.id}:${Date.now()}`, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 2, // 2 hours
-      path: '/',
-    });
+    response.cookies.set(RESULT_AUTH_COOKIE_NAME, resultToken, getResultCookieOptions());
 
     return response;
-  } catch (error: any) {
+  } catch (error: unknown) {
     return NextResponse.json(
-      { error: error.message || 'Verification service error' },
+      { error: toSafeClientErrorMessage(error, 'Verification service error') },
       { status: 500 }
     );
   }

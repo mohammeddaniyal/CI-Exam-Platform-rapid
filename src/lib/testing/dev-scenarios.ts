@@ -207,16 +207,16 @@ const SCENARIO_DEFINITIONS: ScenarioDefinition[] = [
  * Seeds exactly three realistic development scenarios into ExamRepository.
  * Refuses to run in production environments (`NODE_ENV === 'production'`).
  */
-export function seedThreeDevelopmentScenarios(): SeededScenarioSummary[] {
+export async function seedThreeDevelopmentScenarios(): Promise<SeededScenarioSummary[]> {
   if (process.env.NODE_ENV === 'production') {
     throw new Error('Refusing to seed development test scenarios in production environment.');
   }
 
-  ExamRepository.resetSubmissions();
-  ExamRepository.resetExamsToDefault();
+  await ExamRepository.resetSubmissions();
+  await ExamRepository.resetExamsToDefault();
 
   const EXAM_ID = 'exam-html-css-foundations';
-  const exam = ExamRepository.getExam(EXAM_ID);
+  const exam = await ExamRepository.getExam(EXAM_ID);
   if (!exam) {
     throw new Error(`Default examination "${EXAM_ID}" could not be loaded.`);
   }
@@ -234,7 +234,7 @@ export function seedThreeDevelopmentScenarios(): SeededScenarioSummary[] {
   const objectiveQuestions: Question[] = [];
   for (const qId of allQIds) {
     if (!practicalQIds.includes(qId)) {
-      const q = ExamRepository.getQuestionById(qId);
+      const q = await ExamRepository.getQuestionById(qId);
       if (q) objectiveQuestions.push(q);
     }
   }
@@ -243,7 +243,7 @@ export function seedThreeDevelopmentScenarios(): SeededScenarioSummary[] {
 
   for (let idx = 0; idx < SCENARIO_DEFINITIONS.length; idx++) {
     const def = SCENARIO_DEFINITIONS[idx];
-    const startResult = ExamRepository.startSubmission(EXAM_ID, {
+    const startResult = await ExamRepository.startSubmission(EXAM_ID, {
       studentName: def.studentName,
       studentEmail: def.studentEmail,
       clientAttemptKey: `dev-scenario-${def.scenario.toLowerCase()}-${idx + 1}`,
@@ -268,7 +268,7 @@ export function seedThreeDevelopmentScenarios(): SeededScenarioSummary[] {
       const isCorrect = !wrongSet.has(qIdx);
       if (isCorrect) objectiveCorrect++;
 
-      ExamRepository.saveAnswer(submissionId, {
+      await ExamRepository.saveAnswer(submissionId, {
         questionId: q.id,
         value: isCorrect ? q.correctAnswer : buildWrongObjectiveValue(q),
       });
@@ -276,17 +276,17 @@ export function seedThreeDevelopmentScenarios(): SeededScenarioSummary[] {
 
     for (const pId of practicalQIds) {
       const pAns = def.practicalAnswers[pId] ?? { html: '', css: '' };
-      ExamRepository.saveAnswer(submissionId, {
+      await ExamRepository.saveAnswer(submissionId, {
         questionId: pId,
         value: pAns,
       });
     }
 
-    ExamRepository.finalizeSubmission(submissionId);
+    await ExamRepository.finalizeSubmission(submissionId);
 
     if (def.practicalGrades) {
       for (const [qId, gradeData] of Object.entries(def.practicalGrades)) {
-        ExamRepository.gradePracticalQuestion(
+        await ExamRepository.gradePracticalQuestion(
           submissionId,
           qId,
           gradeData.criteria,
@@ -296,14 +296,14 @@ export function seedThreeDevelopmentScenarios(): SeededScenarioSummary[] {
     }
 
     if (def.shouldFinalize) {
-      ExamRepository.finalizeGrading(submissionId);
+      await ExamRepository.finalizeGrading(submissionId);
     }
 
     if (def.shouldPublish) {
-      ExamRepository.publishResult(submissionId);
+      await ExamRepository.publishResult(submissionId);
     }
 
-    const currentSub = ExamRepository.getSubmission(submissionId)!;
+    const currentSub = (await ExamRepository.getSubmission(submissionId))!;
 
     summaries.push({
       studentName: currentSub.studentName,

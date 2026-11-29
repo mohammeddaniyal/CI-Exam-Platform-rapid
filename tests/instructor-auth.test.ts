@@ -26,16 +26,16 @@ function extractCookiePair(setCookieHeader: string | null): string {
 }
 
 describe('Server-Verified Instructor Authentication & Access Protection', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     process.env = { ...ORIGINAL_ENV };
     process.env.INSTRUCTOR_ACCESS_KEY = 'Test-Key-Rotation-Alpha-991';
     process.env.AUTH_SECRET = 'test-auth-secret-hmac-key-0123456789';
-    resetAllInstructorAuthRateLimits();
+    await resetAllInstructorAuthRateLimits();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     process.env = { ...ORIGINAL_ENV };
-    resetAllInstructorAuthRateLimits();
+    await resetAllInstructorAuthRateLimits();
   });
 
   it('verifies access key server-side in constant time and fails closed in production when unset', async () => {
@@ -60,7 +60,7 @@ describe('Server-Verified Instructor Authentication & Access Protection', () => 
   });
 
   it('blocks unauthenticated requests across all instructor API endpoints and middleware routes', async () => {
-    const start = ExamRepository.startSubmission('exam-html-css-foundations', {
+    const start = await ExamRepository.startSubmission('exam-html-css-foundations', {
       studentName: 'Public Security Check',
     });
 
@@ -117,21 +117,32 @@ describe('Server-Verified Instructor Authentication & Access Protection', () => 
     expect(nestedPageRedirect.headers.get('location')).toContain('/instructor/login');
   });
 
-  it('prevents GET /api/submissions/[id] from leaking exam keys or scores without instructor authentication', async () => {
-    const start = ExamRepository.startSubmission('exam-html-css-foundations', {
+  it('prevents GET /api/submissions/[id] from leaking exam keys or scores and requires attempt/result/instructor auth', async () => {
+    const start = await ExamRepository.startSubmission('exam-html-css-foundations', {
       studentName: 'Leak Prevention Candidate',
     });
 
-    const unauthRes = await getSubmissionByIdApi(
+    const strangerRes = await getSubmissionByIdApi(
       new Request(`http://localhost:3000/api/submissions/${start.id}`),
       { params: Promise.resolve({ id: start.id }) }
     );
-    expect(unauthRes.status).toBe(200);
-    const unauthData = await unauthRes.json();
-    expect(unauthData.exam).toBeUndefined();
-    expect(unauthData.report).toBeUndefined();
-    expect(unauthData.submission.accessCodeHash).toBeUndefined();
-    expect(unauthData.submission.marksObtained).toBeUndefined();
+    expect(strangerRes.status).toBe(401);
+
+    // Candidate with valid attempt cookie sees sanitized attempt data with zero answer keys or scores
+    const attemptCookie = `ci_attempt_auth=v1.${start.id}.${start.attemptSecret}`;
+    const studentRes = await getSubmissionByIdApi(
+      new Request(`http://localhost:3000/api/submissions/${start.id}`, {
+        headers: { cookie: attemptCookie },
+      }),
+      { params: Promise.resolve({ id: start.id }) }
+    );
+    expect(studentRes.status).toBe(200);
+    const studentData = await studentRes.json();
+    expect(studentData.exam).toBeUndefined();
+    expect(studentData.report).toBeUndefined();
+    expect(studentData.submission.accessCodeHash).toBeUndefined();
+    expect(studentData.submission.attemptSecretHash).toBeUndefined();
+    expect(studentData.submission.marksObtained).toBeUndefined();
 
     // Authenticated instructor receives full audit payload
     const token = await createInstructorSessionToken();
@@ -144,6 +155,7 @@ describe('Server-Verified Instructor Authentication & Access Protection', () => 
     expect(authRes.status).toBe(200);
     const authData = await authRes.json();
     expect(authData.exam?.id).toBe('exam-html-css-foundations');
+    expect(authData.submission.attemptSecretHash).toBeUndefined();
   });
 
   it('issues HttpOnly session cookies upon valid login, enforces rate limiting, and supports key rotation', async () => {
@@ -239,11 +251,15 @@ describe('Server-Verified Instructor Authentication & Access Protection', () => 
     );
     expect(startRes.status).toBe(201);
     const startData = await startRes.json();
+    const attemptCookiePair = extractCookiePair(startRes.headers.get('set-cookie'));
+    expect(attemptCookiePair).toContain('ci_attempt_auth=');
+    expect(startData.submission.attemptSecretHash).toBeUndefined();
+    expect(startData.submission.attemptSecret).toBeUndefined();
 
     const saveRes = await patchSubmissionApi(
       new Request(`http://localhost:3000/api/submissions/${startData.submission.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', cookie: attemptCookiePair },
         body: JSON.stringify({ questionId: 'HTML-D00-S08-001', value: 'A' }),
       }),
       { params: Promise.resolve({ id: startData.submission.id }) }

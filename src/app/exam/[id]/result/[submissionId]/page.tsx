@@ -51,6 +51,16 @@ export default function ExamResultPage({
               setIsLoading(false);
               return;
             }
+          } else if (res.status === 401 || res.status === 403) {
+            const errData = await res.json().catch(() => null);
+            if (isMounted) {
+              setErrorMsg(
+                errData?.error ||
+                  'Verification required. Please enter your Student Reference Number and Private Access Code at the Result Portal.'
+              );
+              setIsLoading(false);
+            }
+            return;
           }
         } catch {
           // Retry on network glitch
@@ -98,6 +108,11 @@ export default function ExamResultPage({
             {errorMsg || 'We could not load your submission details.'}
           </p>
           <div className="flex justify-center gap-3 pt-2">
+            <Link href="/check-result">
+              <Button size="sm" className="bg-[#FF5800] hover:bg-[#e04d00] text-white">
+                Verify at Result Portal
+              </Button>
+            </Link>
             <Button
               variant="outline"
               size="sm"
@@ -106,7 +121,7 @@ export default function ExamResultPage({
               Retry Loading
             </Button>
             <Link href="/">
-              <Button size="sm">Return Home</Button>
+              <Button variant="ghost" size="sm">Return Home</Button>
             </Link>
           </div>
         </Card>

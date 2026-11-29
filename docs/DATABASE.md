@@ -6,28 +6,26 @@
 
 ## 1. Persistence Strategy Overview
 
-The **Code Impact Exam** platform implements an environment-aware dual-tier persistence strategy:
+The **Code Impact Exam** platform implements a fail-closed persistence architecture mediated by async `ExamRepository` (`src/lib/data/exam-repository.ts`) and `getActivePersistenceDriver()` (`src/utils/supabase/admin.ts`):
 
-1. **Local Development & Testing Tier:**
-   - Zero-dependency local file-based repository located in `.data/`.
+1. **Production Cloud Tier (`supabase` — `SupabasePostgresAdapter`):**
+   - Mandatory in `NODE_ENV=production` or `VERCEL=1` (rejects `file`/`memory` overrides and fails loudly without `.data/` fallback on missing `SUPABASE_SERVICE_ROLE_KEY` or DB errors).
+   - Server-only `service_role` client (`src/utils/supabase/admin.ts`) calling Supabase PostgREST + 26 transactional PostgreSQL RPCs (`supabase/migrations/20261124000001` through `20261129000003`).
+   - Distributed atomic rate limiting backed by `public.rate_limit_buckets`.
+
+2. **Local Development & Vitest Tier (`file` / `memory` — `LocalFileExamAdapter`):**
+   - Zero-dependency local file store under `.data/` (`file` in non-prod local dev when `SUPABASE_SERVICE_ROLE_KEY` is absent) or purely in-memory (`memory` during Vitest runs).
    - Thread-safe atomic file writing with `.tmp` staging.
-   - Built-in test isolation guards (`process.env.VITEST`) preventing test pollution of development data.
-   - Used by default during local development, CLI scripts, and automated CI tests.
-
-2. **Production Cloud Tier (Supabase PostgreSQL):**
-   - Initial SSR client infrastructure (`src/utils/supabase/config.ts`, `client.ts`, `server.ts`, `health.ts`) and read-only health verification endpoint (`GET /api/health/supabase`) are configured using `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
-   - Hosted PostgreSQL database with Row-Level Security (RLS) enabled (pending schema migration approval).
-   - Declarative migration script prepared at `supabase/migrations/20261124000001_initial_schema.sql`.
-   - Cryptographic extensions (`pgcrypto`, `uuid-ossp`).
-   - Foreign keys, collision-resistant unique indexes, and audit logs.
+   - Hard-blocked from ever instantiating in production.
 
 ---
 
 ## 2. Local File Persistence (.data/)
 
 ### 2.1 File Storage Location
-- `.data/exams.json`: Stores all examination definitions, section distributions, passing thresholds, and status.
-- `.data/submissions.json`: Stores all candidate attempts, answers, timing, auto-graded marks, practical rubric grades, and evaluation lifecycle states.
+- `.data/exams.json`: Stores all examination definitions, section distributions, passing thresholds, live availability windows, pause policies, Focus Mode settings, and status.
+- `.data/submissions.json`: Stores all candidate attempts, session states (`waiting`, `active`, `paused`, `disconnected`, `suspended`, `submitted`, `force_submitted`, `expired`, `disqualified`), server deadlines, interventions, private instructor notes, answers, auto-graded marks, practical rubric grades, and evaluation lifecycle states.
+- `.data/session-events.json`: Stores chronological session lifecycle, heartbeat drop/restore, Focus Mode violation, and instructor intervention events.
 
 ### 2.2 Atomic Write Protocol
 To prevent data corruption during simultaneous autosaves or abrupt server termination:
@@ -47,7 +45,19 @@ When running automated tests via Vitest:
 
 ## 3. Production PostgreSQL Schema (Supabase)
 
-The production schema is managed via `supabase/migrations/20261124000001_initial_schema.sql`.
+The production schema is defined across five ordered additive SQL migrations under `supabase/migrations/`:
+1. `20261124000001_initial_schema.sql` — Base tables (`exams`, `exam_sections`, `questions`, `examination_submissions`, `result_access_credentials`, `student_answers`, `practical_grades`, `audit_log`).
+2. `20261128000001_live_session_control.sql` — Live timing, pauses, Focus Mode, `examination_session_events`, `session_interventions`, and `instructor_session_notes`.
+3. `20261129000001_security_hardening_columns.sql` — `attempt_secret_hash`, `uq_submissions_active_client_attempt`, and `public.rate_limit_buckets`.
+4. `20261129000002_production_schema_alignment.sql` — Aligns `exams` (`status = 'closed'`, `published_at`, `closed_at`, `allow_partial_credit`), `exam_sections` (`section_key`, `instructions`, `uq_exam_sections_exam_key`), M:N `public.exam_section_questions` join table (`db_section_id`), relaxed `questions` metadata/CHECK constraints, `examination_submissions` (`deadline_at`, `total_marks`, expanded `evaluation_status` values), and tightens RLS (`REVOKE ALL` from `anon, authenticated` on private tables; `exam_sections` public SELECT restricted to published exams).
+5. `20261129000003_transactional_rpcs.sql` — 26 `service_role`-only PL/pgSQL RPCs (`SET search_path = public, pg_temp`) for atomic registration (`fn_start_submission` with advisory locking), session/focus/tab transitions, answer upserts, optimistic answer-stamp finalization (`fn_commit_finalized_submission`), exam/session controls, practical rubric totals, result publish/reopen, access-code rotation, exam definition upserts, and distributed rate limiting (`fn_check_rate_limit`, `fn_record_rate_limit_failure`, `fn_clear_rate_limit`).
+
+### 3.2 Live Session Control Schema Additions (`20261128000001_live_session_control.sql`)
+- **`public.exams` extensions:** `access_enabled`, `starts_at`, `ends_at`, `is_paused`, `paused_at`, `total_paused_ms`, `pause_policy` (`freeze_timer` | `keep_running`), `global_extension_minutes`, `heartbeat_interval_seconds`, `stale_threshold_seconds`, `focus_mode_config` JSONB.
+- **`public.examination_submissions` extensions:** `session_id`, `session_status` CHECK constraint over 9 states, `original_deadline_at`, `effective_deadline_at`, `last_heartbeat_at`, `paused_at`, `paused_accumulated_ms`, `connection_status`, `violation_count`, `flagged_for_review`, `rules_acknowledged_at`, `fullscreen_active`, `active_tab_token`, `suspension_reason`, `force_submitted_*`, `disqualified_*`, `auto_submitted_reason`.
+- **`public.examination_session_events`:** Chronological event history (`event_type`, `actor`, `counted_as_violation`, `metadata`). Protected by `service_role`-only RLS.
+- **`public.session_interventions`:** Timestamped extension, pause, resume, suspend, force-submit, and disqualify records (`previous_deadline`, `new_deadline`, `reason`). Protected by `service_role`-only RLS.
+- **`public.instructor_session_notes`:** Strictly internal instructor notes linked to `submission_id`. Protected by `service_role`-only RLS (`REVOKE ALL` from `anon, authenticated`).
 
 ### 3.1 Entity Relationship Diagram
 
@@ -242,22 +252,16 @@ CREATE TABLE public.audit_log (
 
 ## 5. Row-Level Security (RLS) Policies
 
-All tables in the production Supabase database have RLS enabled:
+All tables in the production Supabase database have RLS enabled and explicit privilege revocation (`REVOKE ALL ON ... FROM anon, authenticated`):
 
-- **Exams & Sections:** Public `SELECT` allowed for exams with `status = 'published'`. All mutations require `service_role`.
-- **Questions:** Read access to prompts restricted to active examination sessions via backend API; correct answers strictly restricted to `service_role`.
-- **Result Access Credentials:** Strictly restricted to `service_role`. Never accessible through the anonymous public client.
-- **Submissions & Answers:** Read and write operations managed through backend API route handlers under `service_role`.
+- **Exams & Exam Sections:** Anonymous/public `SELECT` allowed only where `exams.status = 'published'` (`exam_sections` policy verifies parent exam is published). All mutations require `service_role`.
+- **Questions, Answers, Submissions, Credentials, Live Control & Rate Limits:** Strictly restricted to `service_role` (`CREATE POLICY ... TO service_role` + `REVOKE ALL` from `anon, authenticated`). No canonical keys, answers, session telemetry, or rate-limit counters are directly readable from browser Supabase clients.
 
 ---
 
-## 6. Seed & Maintenance Utilities
+## 6. Sync, Import & Maintenance Utilities
 
-To reset or seed test data for local verification:
-```bash
-npm run seed:test-db
-```
-This utility:
-1. Verifies that the official examination exists in `.data/exams.json`.
-2. Generates realistic student attempts with varying completion statuses (`needs_manual_review`, `ready_to_publish`, `published`).
-3. Outputs candidate references and access codes to `.test-credentials.json` for manual end-to-end testing.
+- `npm run db:sync:supabase` (`scripts/sync-questions-and-default-exam.ts`): Idempotently syncs the 59 curriculum questions and default 100-mark exam (`exam-html-css-foundations`) to Supabase PostgreSQL via `service_role`.
+- `npm run db:import:supabase` (`scripts/import-local-json-to-supabase.ts`): Snapshots `.data/*.json` into `.data/backup/pre-supabase-import-<timestamp>/` and defaults to `--dry-run` validation; pass `--apply` to migrate local JSON exams, submissions, hashed credentials (`result_access_credentials`), answers, practical grades, interventions, notes, and events idempotently into Supabase.
+- `ALLOW_SUPABASE_TEST_RESET=1 npx tsx scripts/verify-live-supabase-concurrency.ts`: Live 30-student concurrent load & RPC smoke verification runner against live Supabase PostgreSQL.
+- `npm run db:seed:test` / `npm run db:reset:test`: Local non-production development test seeding (generates 3 intentional scenarios and `.test-credentials.json`).

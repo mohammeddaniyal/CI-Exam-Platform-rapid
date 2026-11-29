@@ -1,9 +1,9 @@
 # Code Impact Exam — Authoritative Project State
 
-**Verification Date:** November 27, 2026  
-**Status:** Feature-Complete Core Lifecycle + Pre-Deployment Security, Preview & Official Report Authorization Ready  
+**Verification Date:** November 29, 2026  
+**Status:** Sprint 3 Production DB Migration Architecture Implemented (Live Supabase Execution Blocked on Missing Service-Role Key / DB Access)  
 **Repository Branch:** `main`  
-**Automated Tests:** 106/106 Passed (13/13 Suites) | **TypeScript Typecheck:** 0 Errors | **Production Build:** 21 Routes + Middleware Compiled Cleanly
+**Automated Tests:** 152 / 152 Passed (20 / 20 Suites) | **TypeScript Typecheck:** 0 Errors | **Production Build:** Compiled Cleanly
 
 ---
 
@@ -65,6 +65,26 @@ The **Code Impact Exam** platform has completed all foundational and advanced de
 - [x] **Reopen for Correction:** Transitions published result back to `under_review` and increments `resultVersion`.
 - [x] **One-Time Access Code Regeneration:** Generates a new access code with a prominent golden modal banner and copy button for direct candidate communication.
 
+### 2.9 Live Examination Management & Session Control (100% Complete)
+- [x] **Authoritative Session State Engine (`src/lib/session/session-engine.ts`):** Enforces explicit 9-state lifecycle transitions (`waiting`, `active`, `paused`, `disconnected`, `suspended`, `submitted`, `force_submitted`, `expired`, `disqualified`), availability window checks (`accessEnabled`, `startsAt`, `endsAt`), pause timer freeze calculations, and stale heartbeat detection (`25s` interval / `65s` stale threshold).
+- [x] **Exam Configuration & Structural Lock (`/instructor/exams/[id]/settings`):** Edit duration, instructions, open/close availability timestamps, entry lock toggle, pause policy (`freeze_timer` vs `keep_running`), and Focus Mode policy. Automatically locks structural question/mark/section modifications once attempts begin unless globally paused with explicit confirmation and reason (`409 Conflict`).
+- [x] **Instructor Live Monitor (`/instructor/exams/[id]/monitor`):** Auto-refreshing (`10s`) KPI overview, global Pause/Resume/Extend Time/Toggle Entry bar, searchable & filterable Live Student Session Table (live countdowns, heartbeat recency, violation/flagged badges), and chronological activity audit feed via `GET /api/exams/[id]/monitor`.
+- [x] **Individual Session Control & Audit (`src/components/instructor/session-control-panel.tsx`):** `+Extend Time`, `Suspend Session` / `Resume Session`, confirmation-gated `Force-Submit` and irreversible `Disqualify Attempt`, private `Instructor-Only Notes` (stripped from all student API payloads), Interventions Log, and chronological timeline via `/api/submissions/[id]/control`.
+- [x] **Student Focus Mode & Heartbeats (`/exam/[id]` & `/exam/[id]/take`):** Mandatory rule acknowledgment, Fullscreen Focus Mode entry/re-entry, Page Visibility (`visibilitychange`) detection with 2.5s incident deduplication (`warn_and_flag` or `auto_submit_on_second`), single-tab lock with `"Continue Examination in This Tab"`, offline/online reconnection handling, and blocking overlays for Pause, Suspend, and Disqualified states.
+- [x] **Additive Supabase Live Session Migration (`supabase/migrations/20261128000001_live_session_control.sql`):** Extends `exams` and `examination_submissions` in place and adds `examination_session_events`, `session_interventions`, and `instructor_session_notes` with strict `service_role`-only RLS.
+
+### 2.10 Sprint 1: Critical Performance Fixes (100% Complete)
+- [x] **Non-Blocking Async `scrypt` Credentials (`src/lib/security/credentials.ts` & callers):** Replaced `crypto.scryptSync` (~53–56 ms main-thread block) with async `crypto.scrypt` while preserving exact `N=16384, r=8, p=1` parameters, 16-byte random hex salt, 64-byte key length, constant-time `timingSafeEqual`, and backward compatibility across `ExamRepository.startSubmission`, `regenerateAccessCode`, `/api/results/verify`, scripts, and tests.
+- [x] **Duplicate Exam-Start & Payload Elimination (`/exam/[id]`, `/exam/[id]/take`, `/api/exams/[id]`):** Added lightweight `GET /api/exams/[id]?summary=1` (`ExamRepository.getStudentExamSummary`) for the registration landing page (saving ~91–92% vs full question bank), `AbortController` mount cleanup, `router.prefetch`, `tabId`-aware `GET /api/submissions/[id]?tabId=...` snapshots (`sameActiveTab`), and idempotent server-side `enterSession` + client skip when already active on the same tab.
+- [x] **Trimmed Instructor List & Settings Endpoints (`/api/submissions`, `/api/exams/[id]/settings`):** Replaced heavy nested arrays/confidential fields in `GET /api/submissions` with `ExamRepository.listSubmissionSummaries()` (`SubmissionListSummary`), and created dedicated lightweight `GET /api/exams/[id]/settings` (`ExamRepository.getExamSettingsSummary`) for `/instructor/exams/[id]/settings`.
+- [x] **Visibility-Aware Monitor Polling (`src/lib/session/visibility-polling.ts`):** Updated `/instructor/exams/[id]/monitor` to pause scheduled 10s polling while `document.hidden`, prevent overlapping in-flight requests, trigger immediate catch-up refresh upon visibility return, and clean up intervals/listeners cleanly.
+
+### 2.11 Sprint 2: Frontend Rendering & Navigation Optimization (100% Complete)
+- [x] **Server Component Page Wrappers & Zero Initial Fetch Waterfalls:** Converted `/exam/[id]`, `/instructor/exams`, `/instructor/submissions`, `/instructor/submissions/[id]`, `/instructor/exams/[id]/settings`, `/instructor/exams/[id]/monitor`, and `/instructor/exams/new` into `force-dynamic` Server Components backed by fail-closed `requireInstructorServerSession()` (`src/lib/security/instructor-server.ts`), eliminating initial loading spinners and mount fetch waterfalls while keeping timers, autosave, polling, and grading interactive inside focused Client Components.
+- [x] **Submission Detail Optimization (`/instructor/submissions/[id]`):** Consolidated submission metadata, trimmed exam meta, single-pass `auditSummary`, and live control telemetry via `ExamRepository.getInstructorSubmissionDetailData()`, eliminated the duplicate `/control` mount request, moved `CodeReviewViewer` and `LiveCodePreview` into `next/dynamic` (`ssr: false`) on-demand panels (0 iframes and 0 formatters on initial render), and deferred the 30 collapsed objective audit items until expanded (`?objectiveOnly=1`).
+- [x] **Question Bank Client Exposure Removal (`/instructor/exams/new`):** Replaced direct client-side `SAMPLE_QUESTIONS` import with server-projected `ExamRepository.listApprovedQuestionBankSummaries()` (`5.45 kB` route JS vs `22.8 kB`, `122 kB` First Load JS vs `140 kB`), keeping `correctAnswer`, `explanation`, `isCorrect`, and full starter/solution hints strictly server-side.
+- [x] **Asset Audit, Route Loading Boundaries & Build/Dev Isolation:** Inspected `public/brand/logo.png` vs stale blue placeholder `public/brand/logo.svg`, preserving authentic `logo.png` (with `decoding="async"`) and untouched root `signature.png`; added `loading.tsx` skeletons under `instructor/(portal)`, `exam/[id]`, and `exam/[id]/take`; disabled unauthenticated `/instructor/*` prefetching on `/` (`prefetch={false}`) to prevent RSC redirect console errors; isolated `next dev` artifacts to `.next-dev` (`next.config.js`).
+
 ### 2.5 Student Result Access Portal (100% Complete)
 - [x] **Standalone Portal (`/check-result`):** Clean credential entry form for Student Reference Number and Private Access Code.
 - [x] **Brute-Force Rate Limiting:** Maximum 5 failed attempts per 15 minutes per IP/reference.
@@ -91,38 +111,46 @@ The **Code Impact Exam** platform has completed all foundational and advanced de
 - [x] **Local Credentials Storage:** Generates `.test-credentials.json` (Git-ignored).
 - [x] **Vitest Test Isolation:** `ExamRepository` automatically isolates automated tests to in-memory stores, preventing test runs from polluting development JSON files.
 
+### 2.12 Security Hardening Master Implementation (100% Complete for Single-Instance / Local Readiness)
+- [x] **Student Attempt Ownership (`src/lib/security/student-attempt-auth.ts`):** `POST /api/submissions` issues a 256-bit random secret stored strictly as `attemptSecretHash` (SHA-256) server-side and delivered solely in an `HttpOnly`, `SameSite=Lax`, `Secure`-in-production `ci_attempt_auth` cookie bound to `submissionId`. `GET/PATCH/POST /api/submissions/[id]` and `GET/POST /api/submissions/[id]/session` enforce `ci_attempt_auth` (or `ci_instructor_auth` / `ci_result_auth` where applicable), and `clientAttemptKey` recovery is restricted to untouched `waiting` retries.
+- [x] **Strict Active-Tab Ownership (`src/lib/data/exam-repository.ts`, `src/app/exam/[id]/take/page.tsx`):** Once `activeTabToken` is claimed, `enterSession` rejects silent takeovers (`409`), and `saveAnswer`, `finalizeSubmissionIdempotent`, `recordHeartbeat`, and `recordFocusEvent` strictly enforce `tabId` ownership (`403` missing, `409` superseded) while keeping refresh, reconnect, `claim_tab`, and instructor interventions intact.
+- [x] **Signed Student Result & PDF Access (`src/lib/security/result-auth.ts`, `/api/results/verify`, `/api/reports/[submissionId]`):** Replaced unsigned result cookies with HMAC-SHA256 `ci_result_auth` tokens (`submissionId`, `resultVersion`, `exp`, `AUTH_SECRET`) verified via timing-safe comparison across both PDF downloads and published scorecard responses, automatically invalidated on `reopenResult` (`resultVersion` increment), while preserving instructor access and non-score `"Under Evaluation"` views.
+- [x] **Dual-Bucket Rate Limiting & Production Config (`src/lib/security/rate-limiter.ts`, `src/lib/security/config-validation.ts`, `.env.example`):** Added IP+reference (`5/15m`) and IP-wide (`20/15m`) rate limiting plus constant-cost dummy `scrypt` checks on `/api/results/verify`, rejected missing/weak/placeholder `AUTH_SECRET` (<32 chars) and `INSTRUCTOR_ACCESS_KEY` (<12 chars) in production (`503`), sanitized client errors, and prepared additive migration `supabase/migrations/20261129000001_security_hardening_columns.sql`. *(Production distributed rate limiting & cross-worker state persistence remain dependent on the deferred Sprint 3 PostgreSQL migration.)*
+
+### 2.13 Final UX Polish & Examination Experience (Implemented & Unit-Tested)
+- [x] **Coordinated Fullscreen Exit Lifecycle (`src/lib/session/exam-navigation-guard.ts`, `src/app/exam/[id]/take/page.tsx`):** Preserved user-gesture fullscreen entry (`student-exam-entry-client.tsx` + `/take` modal with clearer blocked-activation feedback), suppressed false `fullscreen_exited` violations during programmatic exits, preserved fullscreen & active answers if submission fails, and exited browser fullscreen cleanly across all terminal paths (`submitted`, `force_submitted`, `expired`, `disqualified`, and post-route unmount).
+- [x] **Active-Exam Navigation Protection (`attachExamNavigationGuards`, `/api/submissions/[id]/session`):** Protected active non-terminal `/take` sessions against accidental `popstate` Back navigation (single-sentinel history restoration), `Alt+Left`/`Alt+Right` & macOS `Cmd+[`/`Cmd+]` shortcuts, exposed mouse Back/Forward buttons (`3`/`4`), and `beforeunload` tab closure while preserving editor cursor shortcuts, showing a 4s-cooldown non-blocking warning banner, logging `navigation_attempt` events (`countedAsViolation: false`), and tearing down all guards cleanly upon reaching any terminal state.
+- [x] **Public Homepage Messaging Refinement (`src/app/page.tsx`):** Updated hero eyebrow (`Curriculum-Based Assessment`), heading (`Understand. Apply. Demonstrate.`), 3 action cards (`Student Examination`, `Check Your Result`, `Instructor Workspace`), and 3 capability summaries in clear, parent- and student-friendly language while preserving existing layout, palette, and links. *(Note: Live Chrome UI verification requires reconnecting `chrome_devtools` MCP or manual desktop/mobile check.)*
+
+### 2.14 Sprint 3: Production Database Migration & Deployment Preparation (Implemented in Code / Live DB Pending)
+- [x] **Async Persistence Adapter Architecture (`src/utils/supabase/admin.ts`, `src/lib/data/exam-repository.ts`, `src/lib/data/adapters/`):** Refactored all `ExamRepository` methods and every Server Component, API route handler, script, and test caller to `async`/`await`. Production (`NODE_ENV=production` or `VERCEL=1`) enforces `SupabasePostgresAdapter` strictly, refuses `file`/`memory` overrides or placeholder `SUPABASE_SERVICE_ROLE_KEY`, and never falls back silently to `.data/` JSON or `globalThis`.
+- [x] **Schema Alignment & Transactional RPC Migrations (`supabase/migrations/20261129000002_production_schema_alignment.sql`, `20261129000003_transactional_rpcs.sql`):** Authored additive SQL resolving all schema mismatches (`exams` closed/published columns, `section_key` + M:N `exam_section_questions`, relaxed `questions` constraints, `examination_submissions` columns, tightened RLS + `REVOKE ALL` from `anon`/`authenticated`) plus 26 atomic `service_role`-only RPCs (`SET search_path = public, pg_temp`). *(Not yet applied to live Supabase because `.env.local` lacks `SUPABASE_SERVICE_ROLE_KEY` and direct DB CLI access.)*
+- [x] **Distributed Postgres Rate Limiting & Proxy IP Extraction (`src/lib/security/rate-limiter.ts`):** Uses `fn_check_rate_limit`, `fn_record_rate_limit_failure`, and `fn_clear_rate_limit` against `public.rate_limit_buckets` when running on `supabase` driver, with `x-vercel-forwarded-for` prioritized before `x-forwarded-for`/`x-real-ip` and `validateProductionEnvironment()` in `config-validation.ts`.
+- [x] **Sync, Import & Live Concurrency CLI Scripts (`scripts/`):** Added `npm run db:sync:supabase`, `npm run db:import:supabase` (Verified `--dry-run`: backed up `.data/` to `.data/backup/pre-supabase-import-*`, validated 1 default exam, 4 test submissions with 4 hashed credentials, 2 answers, 21 events, 0 orphans), and `scripts/verify-live-supabase-concurrency.ts`.
+
 ---
 
 ## 3. Database & Persistence Architecture
 
-### 3.1 Local Development Mode (Currently Active)
-- **Engine:** In-Memory store (`globalThis.__codeImpactExamStores`) backed by local JSON files in `.data/`.
-- **Files:**
-  - `.data/exams.json`: Stores active examinations.
-  - `.data/submissions.json`: Stores candidate submissions, answers, and rubric grades.
-- **Environment:** Node.js development server (`NODE_ENV !== 'production'`).
+### 3.1 Driver Resolution (`getActivePersistenceDriver`)
+- **Production (`NODE_ENV=production` or `VERCEL=1`):** Strictly mandates `supabase` (`SupabasePostgresAdapter` via server-only `createAdminClient()`). Throws immediately on invalid overrides or missing/placeholder `SUPABASE_SERVICE_ROLE_KEY`.
+- **Vitest (`VITEST=true`):** Defaults to in-memory `LocalFileExamAdapter({ persistToDisk: false })` unless `SUPABASE_INTEGRATION_TEST=1` or `PERSISTENCE_DRIVER=supabase`.
+- **Local Development:** Uses `supabase` automatically when `SUPABASE_SERVICE_ROLE_KEY` + public Supabase vars are configured, otherwise uses `LocalFileExamAdapter({ persistToDisk: true })` backed by `.data/{exams,submissions,session-events}.json`.
 
-### 3.2 Supabase Client Infrastructure (Initialized) & Production Schema (Pending Migration)
-- **Client Packages:** `@supabase/supabase-js` (`^2.119.2`) and `@supabase/ssr` (`^0.12.7`) installed.
-- **SSR Helpers (`src/utils/supabase/`):**
+### 3.2 Supabase Infrastructure & Schema Status (5 Ordered Migrations Prepared — Not Yet Applied Live)
+- **Client Helpers (`src/utils/supabase/`):**
   - `config.ts`: Non-secret environment configuration validation (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`).
+  - `admin.ts`: Server-only `service_role` client (`createAdminClient()`, strict browser import guard).
   - `client.ts`: Reusable browser client (`createBrowserClient` with singleton caching) for Client Components.
   - `server.ts`: Per-request Next.js 15 async server client (`createServerClient` with `await cookies()` `getAll`/`setAll`).
-  - `health.ts` + `src/app/api/health/supabase/route.ts` (`GET /api/health/supabase`): Safe 4-stage connection verifier distinguishing configuration detection, client initialization, live service reachability, and table query execution without creating tables or exposing secrets.
-- **Middleware Decision:** Preserved `src/middleware.ts` strictly for the existing instructor access-key guard; Supabase Auth and session-refresh middleware are not used.
-- **Live Verification Status:** Verified against the configured Supabase project (`service_reachable_no_tables` — configuration detected, client initialized, Supabase service reachable, `databaseQueryExecuted: false` with `PGRST205` because no schema tables have been created yet).
-- **Production Engine (Planned Migration):** Supabase PostgreSQL with Row-Level Security (RLS).
-- **Migration:** `supabase/migrations/20261124000001_initial_schema.sql`.
-- **Tables Defined:**
-  - `exams` (id, title, duration, marks, passing_percentage, status, timestamps)
-  - `exam_sections` (id, exam_id, title, order_num, questions_count, marks_available)
-  - `questions` (id, exam_id, section_id, type, domain, topic, concept, marks, grading_type, content, correct_answer, explanation, practical_criteria)
-  - `examination_submissions` (id, exam_id, student_name, student_email, student_reference, status, evaluation_status, marks_obtained, auto_marks, manual_marks, percentage, passed, is_pending_review, finalized_at, published_at, result_version)
-  - `result_access_credentials` (id, submission_id, student_reference, access_code_hash, access_code_salt, failed_attempts, last_failed_at)
-  - `student_answers` (id, submission_id, question_id, value, marked_for_review, time_spent_seconds)
-  - `practical_grades` (id, submission_id, question_id, criteria_marks, marks_awarded, max_marks, feedback, graded_by)
-  - `audit_log` (id, submission_id, action, actor, details, created_at)
-- **RLS Policies:** Public can read published exams; candidates manage own attempts via backend API; credentials table is strictly restricted to `service_role`.
+  - `health.ts` + `src/app/api/health/supabase/route.ts` (`GET /api/health/supabase`): Safe verifier distinguishing config, client init, live reachability, table readiness, and non-secret `persistence` readiness flags.
+- **Live Verification Status:** Verified against the configured Supabase project (`service_reachable_no_tables` — configuration detected, client initialized, Supabase service reachable, `databaseQueryExecuted: false` with `PGRST205` because the 5 migrations have not yet been executed against the live project).
+- **Ordered Migrations (`supabase/migrations/`):**
+  1. `20261124000001_initial_schema.sql` — Core tables (`exams`, `exam_sections`, `questions`, `examination_submissions`, `result_access_credentials`, `student_answers`, `practical_grades`, `audit_log`) & baseline RLS.
+  2. `20261128000001_live_session_control.sql` — Live session timing/pause/Focus Mode columns plus `examination_session_events`, `session_interventions`, and `instructor_session_notes`.
+  3. `20261129000001_security_hardening_columns.sql` — `attempt_secret_hash`, `uq_submissions_active_client_attempt`, and `rate_limit_buckets`.
+  4. `20261129000002_production_schema_alignment.sql` — Resolves schema mismatches (`exam_section_questions`, `section_key`, relaxed constraints, strict `REVOKE ALL` & published-only `exam_sections` RLS).
+  5. `20261129000003_transactional_rpcs.sql` — 26 transactional `service_role`-only PostgreSQL RPCs.
 
 ---
 
@@ -130,22 +158,24 @@ The **Code Impact Exam** platform has completed all foundational and advanced de
 
 | Metric | Result | Target | Status |
 |---|---|---|---|
-| **Vitest Test Suites** | 13 / 13 suites passed | 13 suites | ✅ 100% Pass |
-| **Individual Unit Tests** | 106 / 106 tests passed | 106 tests | ✅ 100% Pass |
+| **Vitest Test Suites** | 20 / 20 suites passed | 20 suites | ✅ 100% Pass |
+| **Individual Unit Tests** | 152 / 152 tests passed (incl. Sprint 3 migration/RPC contracts & 30-student concurrency simulation, security hardening, UX polish, Sprint 1–2 suites) | 152 tests | ✅ 100% Pass |
 | **TypeScript Typecheck** | 0 errors (`tsc --noEmit`) | 0 errors | ✅ 100% Clean |
-| **Next.js Production Build** | Compiled cleanly (21 routes + Middleware) | All routes | ✅ 100% Clean |
-| **Live Security & Preview Audit** | 10 / 10 live HTTP & headless Chromium checks passed | All checks | ✅ Verified Clean |
+| **Next.js Production Build** | Compiled cleanly (all routes + Middleware) | All routes | ✅ 100% Clean |
+| **Live Supabase DB Execution** | `service_reachable_no_tables` (migrations `1..5` & live load test pending `SUPABASE_SERVICE_ROLE_KEY`) | Live DB verified | ⛔ Blocked |
 
 ---
 
-## 5. Immediate Next Priorities (Backlog / Future Enhancements)
+## 5. Immediate Next Priorities (Before Production Go-Live)
 
-1. **Priority 4 — Advanced Analytics (Future Milestone):**
+1. **Provision Server Credentials & Execute Supabase Migrations (Immediate Deployment Blocker):**
+   - Configure `SUPABASE_SERVICE_ROLE_KEY` in Vercel / local `.env.local` (and run `supabase/migrations/20261124000001` through `20261129000003` in order against the Supabase project).
+   - Run `npm run db:sync:supabase` and verify `/api/health/supabase` reports `healthy` (`databaseQueryExecuted: true`) + run `scripts/verify-live-supabase-concurrency.ts` against live PostgreSQL.
+2. **Staging Browser & End-to-End Verification:**
+   - Execute full multi-tab Focus Mode, navigation guard, instructor live monitor, grading, and PDF verification against live Vercel + Supabase staging.
+3. **Priority 4 — Advanced Analytics (Future Milestone):**
    - Cohort-level performance dashboards (item difficulty index, discrimination index, most frequently missed concepts).
-2. **Priority 5 — Cloud Database Deployment (When Ready to Ship to Vercel):**
-   - Apply `supabase/migrations/20261124000001_initial_schema.sql` to live hosted Supabase instance.
-   - Configure Supabase environment variables and `INSTRUCTOR_ACCESS_KEY` in Vercel.
-3. **Multi-Instructor Authentication (Optional Future):**
+4. **Multi-Instructor Authentication (Optional Future):**
    - Transition instructor portal from single server-configured access-key authentication to Supabase Auth if multiple instructor accounts are required.
 
 ---
@@ -155,7 +185,7 @@ The **Code Impact Exam** platform has completed all foundational and advanced de
 All technical and architectural documentation is organized cleanly in root and `docs/`:
 - [README.md](README.md) — Developer onboarding & local environment setup.
 - [AGENTS.md](AGENTS.md) — Operational guidelines and session protocols for AI coding agents.
-- [DECISIONS.md](DECISIONS.md) — Permanent record of 26 ratified architectural decisions.
+- [DECISIONS.md](DECISIONS.md) — Permanent record of 29 ratified architectural decisions.
 - [PROGRESS.md](PROGRESS.md) — Chronological milestone tracker and test results.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System design, two-phase grading lifecycle, and security model.
 - [docs/DATABASE.md](docs/DATABASE.md) — Dual persistence architecture: local file store and Supabase schema.

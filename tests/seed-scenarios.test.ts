@@ -10,34 +10,34 @@ describe('Three Intentional Development Scenarios Seeding', () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = ORIGINAL_NODE_ENV;
   });
 
-  it('creates exactly 3 distinct scenarios matching the 100-mark exam blueprint', () => {
-    const seeded = seedThreeDevelopmentScenarios();
+  it('creates exactly 3 distinct scenarios matching the 100-mark exam blueprint', async () => {
+    const seeded = await seedThreeDevelopmentScenarios();
     expect(seeded).toHaveLength(3);
 
-    const allExams = ExamRepository.listExams();
+    const allExams = await ExamRepository.listExams();
     expect(allExams).toHaveLength(1);
     expect(allExams[0].id).toBe('exam-html-css-foundations');
     expect(allExams[0].totalMarks).toBe(100);
     expect(allExams[0].durationMinutes).toBe(60);
 
-    const allSubmissions = ExamRepository.listAllSubmissions();
+    const allSubmissions = await ExamRepository.listAllSubmissions();
     expect(allSubmissions).toHaveLength(3);
 
     // Scenario A: Completed Student
     const scenA = seeded.find((s) => s.scenario === 'A')!;
-    const subA = ExamRepository.getSubmission(scenA.submissionId)!;
+    const subA = (await ExamRepository.getSubmission(scenA.submissionId))!;
     expect(scenA.evaluationStatus).toBe('published');
     expect(scenA.objectiveCorrect).toBeGreaterThan(20);
     expect(scenA.objectiveCorrect).toBeLessThan(30);
     expect(scenA.objectiveUnanswered).toBe(0);
     expect(scenA.manualMarksObtained).toBeGreaterThan(20);
     expect(scenA.passed).toBe(true);
-    expect(verifyAccessCode(scenA.accessCode, subA.accessCodeHash!, subA.accessCodeSalt!)).toBe(true);
+    expect(await verifyAccessCode(scenA.accessCode, subA.accessCodeHash!, subA.accessCodeSalt!)).toBe(true);
 
     // Scenario B: Pending Practical Evaluation (not published, pending practicals stay isPendingReview)
     const scenB = seeded.find((s) => s.scenario === 'B')!;
-    const subB = ExamRepository.getSubmission(scenB.submissionId)!;
-    const reportB = ExamRepository.getEvaluationReport(scenB.submissionId);
+    const subB = (await ExamRepository.getSubmission(scenB.submissionId))!;
+    const reportB = await ExamRepository.getEvaluationReport(scenB.submissionId);
     expect(scenB.evaluationStatus).toBe('needs_manual_review');
     expect(subB.isPendingReview).toBe(true);
     expect(subB.passed).toBeUndefined();
@@ -51,7 +51,7 @@ describe('Three Intentional Development Scenarios Seeding', () => {
 
     // Scenario C: Mixed Performance (graded with partial practical marks and published)
     const scenC = seeded.find((s) => s.scenario === 'C')!;
-    const subC = ExamRepository.getSubmission(scenC.submissionId)!;
+    const subC = (await ExamRepository.getSubmission(scenC.submissionId))!;
     expect(scenC.evaluationStatus).toBe('published');
     expect(scenC.objectiveUnanswered).toBeGreaterThan(0);
     expect(scenC.manualMarksObtained).toBeGreaterThan(0);
@@ -59,8 +59,8 @@ describe('Three Intentional Development Scenarios Seeding', () => {
     expect(Object.keys(subC.practicalGrades || {})).toHaveLength(5);
   });
 
-  it('refuses to seed development scenarios when NODE_ENV is production', () => {
+  it('refuses to seed development scenarios when NODE_ENV is production', async () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
-    expect(() => seedThreeDevelopmentScenarios()).toThrow(/production/i);
+    await expect(seedThreeDevelopmentScenarios()).rejects.toThrow(/production/i);
   });
 });

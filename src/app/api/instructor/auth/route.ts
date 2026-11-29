@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     }
 
     const clientKey = getClientRateLimitKey(request);
-    const rateLimit = checkInstructorAuthRateLimit(clientKey);
+    const rateLimit = await checkInstructorAuthRateLimit(clientKey);
     if (!rateLimit.allowed) {
       return NextResponse.json(
         {
@@ -56,14 +56,14 @@ export async function POST(request: Request) {
 
     const valid = await verifyInstructorAccessKey(accessKey);
     if (!valid) {
-      recordFailedInstructorAuthAttempt(clientKey);
+      await recordFailedInstructorAuthAttempt(clientKey);
       return NextResponse.json(
         { error: 'Invalid instructor access key.' },
         { status: 401 }
       );
     }
 
-    clearInstructorAuthRateLimit(clientKey);
+    await clearInstructorAuthRateLimit(clientKey);
     const token = await createInstructorSessionToken();
 
     const response = NextResponse.json({ authenticated: true });

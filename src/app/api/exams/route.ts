@@ -7,7 +7,7 @@ export async function GET(request: Request) {
   if (authError) return authError;
 
   try {
-    const exams = ExamRepository.listExams();
+    const exams = await ExamRepository.listExams();
     return NextResponse.json({ exams });
   } catch (error: any) {
     return NextResponse.json({ error: error.message || 'Failed to list exams' }, { status: 500 });
@@ -20,7 +20,23 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { title, description, instructions, durationMinutes, passingPercentage, sections, questionIds, status } = body;
+    const {
+      title,
+      description,
+      instructions,
+      durationMinutes,
+      passingPercentage,
+      sections,
+      questionIds,
+      status,
+      accessEnabled,
+      startsAt,
+      endsAt,
+      pausePolicy,
+      heartbeatIntervalSeconds,
+      staleThresholdSeconds,
+      focusMode,
+    } = body;
 
     const hasSections = Array.isArray(sections) && sections.length > 0;
     const hasQuestions = Array.isArray(questionIds) && questionIds.length > 0;
@@ -32,7 +48,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const exam = ExamRepository.createExam({
+    const exam = await ExamRepository.createExam({
       title,
       description: description || '',
       instructions: instructions || 'Answer all questions carefully.',
@@ -41,7 +57,14 @@ export async function POST(request: Request) {
       allowPartialCredit: false,
       status: status === 'published' ? 'published' : 'draft',
       sections: hasSections ? sections : undefined,
-      questionIds: hasQuestions ? questionIds : undefined
+      questionIds: hasQuestions ? questionIds : undefined,
+      accessEnabled: accessEnabled !== undefined ? Boolean(accessEnabled) : true,
+      startsAt: typeof startsAt === 'string' && startsAt ? startsAt : undefined,
+      endsAt: typeof endsAt === 'string' && endsAt ? endsAt : undefined,
+      pausePolicy: pausePolicy === 'keep_running' ? 'keep_running' : 'freeze_timer',
+      heartbeatIntervalSeconds: heartbeatIntervalSeconds ? Number(heartbeatIntervalSeconds) : undefined,
+      staleThresholdSeconds: staleThresholdSeconds ? Number(staleThresholdSeconds) : undefined,
+      focusMode: focusMode && typeof focusMode === 'object' ? focusMode : undefined,
     });
 
     return NextResponse.json({ exam }, { status: 201 });

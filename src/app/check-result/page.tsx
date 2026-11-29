@@ -126,6 +126,11 @@ export default function CheckResultPage() {
           examTitle: data.examTitle,
           message: data.message,
         });
+      } else if (data.status === 'disqualified') {
+        setError(
+          data.message ||
+            'This examination attempt was disqualified by the instructor and cannot be published.'
+        );
       } else if (data.status === 'published') {
         setPublishedResult({
           submissionId: data.submissionId,

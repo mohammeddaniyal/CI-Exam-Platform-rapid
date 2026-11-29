@@ -1,7 +1,14 @@
 import { NextResponse } from 'next/server';
 import { ExamRepository } from '@/lib/data/exam-repository';
 import { generateStudentReportPDF, generateInstructorReportPDF } from '@/lib/pdf/report-generator';
-import { requireInstructorApi } from '@/lib/security/instructor-auth';
+import { isInstructorRequestAuthenticated } from '@/lib/security/instructor-auth';
+import { extractCookieValue } from '@/lib/security/tokens';
+import {
+  RESULT_AUTH_COOKIE_NAME,
+  getResultCookieOptions,
+  verifyResultAuthToken,
+} from '@/lib/security/result-auth';
+import { toSafeClientErrorMessage } from '@/lib/security/config-validation';
 
 export async function GET(
   request: Request,
@@ -12,30 +19,86 @@ export async function GET(
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type') || 'student';
 
-    if (type === 'instructor') {
-      const authError = await requireInstructorApi(request);
-      if (authError) return authError;
+    if (type !== 'student' && type !== 'instructor') {
+      return NextResponse.json({ error: 'Invalid report type requested.' }, { status: 400 });
     }
 
-    const submission = ExamRepository.getSubmission(submissionId);
+    const isInstructor = await isInstructorRequestAuthenticated(request);
+
+    if (type === 'instructor' && !isInstructor) {
+      return NextResponse.json(
+        { error: 'Instructor authentication required.' },
+        { status: 401 }
+      );
+    }
+
+    const submission = await ExamRepository.getSubmission(submissionId);
+
+    if (type === 'student' && !isInstructor) {
+      const rawToken = extractCookieValue(
+        request.headers.get('cookie'),
+        RESULT_AUTH_COOKIE_NAME
+      );
+
+      if (!rawToken || !submission) {
+        return NextResponse.json(
+          { error: 'Result verification is required before downloading this report.' },
+          { status: 401 }
+        );
+      }
+
+      const validToken = await verifyResultAuthToken(
+        rawToken,
+        submission.id,
+        submission.resultVersion || 1
+      );
+      if (!validToken) {
+        const res = NextResponse.json(
+          { error: 'Your result verification session is invalid or expired. Please verify again.' },
+          { status: 401 }
+        );
+        res.cookies.set(RESULT_AUTH_COOKIE_NAME, '', getResultCookieOptions(0));
+        return res;
+      }
+
+      if (submission.sessionStatus === 'disqualified' || submission.evaluationStatus !== 'published') {
+        const res = NextResponse.json(
+          {
+            error:
+              'Results are currently under evaluation. Please check back once results have been officially published.',
+          },
+          { status: 403 }
+        );
+        res.cookies.set(RESULT_AUTH_COOKIE_NAME, '', getResultCookieOptions(0));
+        return res;
+      }
+    }
+
     if (!submission) {
       return NextResponse.json({ error: 'Submission not found' }, { status: 404 });
     }
 
-    const exam = ExamRepository.getExam(submission.examId);
+    const [exam, report] = await Promise.all([
+      ExamRepository.getExam(submission.examId),
+      ExamRepository.getEvaluationReport(submissionId),
+    ]);
     if (!exam) {
       return NextResponse.json({ error: 'Examination not found' }, { status: 404 });
     }
-
-    const report = ExamRepository.getEvaluationReport(submissionId);
     if (!report) {
       return NextResponse.json({ error: 'Evaluation report could not be generated' }, { status: 404 });
     }
 
-    // Security Gate: Candidates cannot access official performance PDF until examination is published
-    if (type !== 'instructor' && submission.evaluationStatus !== 'published') {
+    // Security Gate: Student scorecard PDF is blocked unless officially published
+    if (
+      type !== 'instructor' &&
+      (submission.sessionStatus === 'disqualified' || submission.evaluationStatus !== 'published')
+    ) {
       return NextResponse.json(
-        { error: 'Results are currently under evaluation. Please check back once results have been officially published.' },
+        {
+          error:
+            'Results are currently under evaluation. Please check back once results have been officially published.',
+        },
         { status: 403 }
       );
     }
@@ -65,7 +128,10 @@ export async function GET(
         'Cache-Control': 'no-cache, no-store, must-revalidate',
       },
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || 'Failed to generate PDF report' }, { status: 500 });
+  } catch (error: unknown) {
+    return NextResponse.json(
+      { error: toSafeClientErrorMessage(error, 'Failed to generate PDF report') },
+      { status: 500 }
+    );
   }
 }

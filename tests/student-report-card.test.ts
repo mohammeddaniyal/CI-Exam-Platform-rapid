@@ -21,13 +21,13 @@ function pdfRawUnescaped(pdfBytes: Uint8Array): string {
 }
 
 describe('Student Examination Report Card Refinement (Iteration 2)', () => {
-  it('reconciles separated objective and practical summaries accurately across scenarios A, B, and C', () => {
-    const seeded = seedThreeDevelopmentScenarios();
+  it('reconciles separated objective and practical summaries accurately across scenarios A, B, and C', async () => {
+    const seeded = await seedThreeDevelopmentScenarios();
     const scenA = seeded.find((s) => s.scenario === 'A')!;
     const scenB = seeded.find((s) => s.scenario === 'B')!;
     const scenC = seeded.find((s) => s.scenario === 'C')!;
 
-    const reportA = ExamRepository.getEvaluationReport(scenA.submissionId);
+    const reportA = await ExamRepository.getEvaluationReport(scenA.submissionId);
     expect(reportA.summary.objective).toBeDefined();
     expect(reportA.summary.practical).toBeDefined();
     expect(reportA.summary.objective).toEqual({
@@ -56,12 +56,12 @@ describe('Student Examination Report Card Refinement (Iteration 2)', () => {
     expect(reportA.summary.partiallyCorrectCount).toBe(1);
     expect(reportA.summary.incorrectCount).toBe(30 - scenA.objectiveCorrect);
 
-    const reportB = ExamRepository.getEvaluationReport(scenB.submissionId);
+    const reportB = await ExamRepository.getEvaluationReport(scenB.submissionId);
     expect(reportB.summary.practical?.pendingCount).toBe(5);
     expect(reportB.summary.practical?.gradedCount).toBe(0);
     expect(reportB.isPendingReview).toBe(true);
 
-    const reportC = ExamRepository.getEvaluationReport(scenC.submissionId);
+    const reportC = await ExamRepository.getEvaluationReport(scenC.submissionId);
     expect(reportC.summary.objective?.totalQuestions).toBe(30);
     expect(reportC.summary.practical?.partialMarksCount).toBe(5);
     expect(reportC.summary.incorrectCount).toBe(
@@ -69,12 +69,12 @@ describe('Student Examination Report Card Refinement (Iteration 2)', () => {
     );
   });
 
-  it('merges redundant topic aliases cleanly into grouped curriculum modules without strengths/weakness overlap', () => {
-    const seeded = seedThreeDevelopmentScenarios();
+  it('merges redundant topic aliases cleanly into grouped curriculum modules without strengths/weakness overlap', async () => {
+    const seeded = await seedThreeDevelopmentScenarios();
     const scenA = seeded.find((s) => s.scenario === 'A')!;
-    const subA = ExamRepository.getSubmission(scenA.submissionId)!;
-    const exam = ExamRepository.getExam(subA.examId)!;
-    const reportA = ExamRepository.getEvaluationReport(scenA.submissionId);
+    const subA = (await ExamRepository.getSubmission(scenA.submissionId))!;
+    const exam = (await ExamRepository.getExam(subA.examId))!;
+    const reportA = await ExamRepository.getEvaluationReport(scenA.submissionId);
 
     const diagnostics = buildStudentReportDiagnostics(reportA, exam);
     const topicKeys = diagnostics.groupedTopics.map((t) => t.topicKey);
@@ -104,12 +104,12 @@ describe('Student Examination Report Card Refinement (Iteration 2)', () => {
     expect(diagnostics.recommendations.length).toBeLessThanOrEqual(3);
   });
 
-  it('generates an exact 3-page PDF for completed candidate (Aarav Sharma) with reconciled scores and Page 3 signature', () => {
-    const seeded = seedThreeDevelopmentScenarios();
+  it('generates an exact 3-page PDF for completed candidate (Aarav Sharma) with reconciled scores and Page 3 signature', async () => {
+    const seeded = await seedThreeDevelopmentScenarios();
     const scenA = seeded.find((s) => s.scenario === 'A')!;
-    const subA = ExamRepository.getSubmission(scenA.submissionId)!;
-    const exam = ExamRepository.getExam(subA.examId)!;
-    const reportA = ExamRepository.getEvaluationReport(scenA.submissionId);
+    const subA = (await ExamRepository.getSubmission(scenA.submissionId))!;
+    const exam = (await ExamRepository.getExam(subA.examId))!;
+    const reportA = await ExamRepository.getEvaluationReport(scenA.submissionId);
 
     const pdfBytes = generateStudentReportPDF(reportA, exam, {
       examDate: subA.submittedAt,
@@ -136,12 +136,12 @@ describe('Student Examination Report Card Refinement (Iteration 2)', () => {
     expect(raw).not.toContain('Authorized Signatory');
   });
 
-  it('keeps practical score pending without leaking 0/30 or 0% on Scenario B (Priya Nair)', () => {
-    const seeded = seedThreeDevelopmentScenarios();
+  it('keeps practical score pending without leaking 0/30 or 0% on Scenario B (Priya Nair)', async () => {
+    const seeded = await seedThreeDevelopmentScenarios();
     const scenB = seeded.find((s) => s.scenario === 'B')!;
-    const subB = ExamRepository.getSubmission(scenB.submissionId)!;
-    const exam = ExamRepository.getExam(subB.examId)!;
-    const reportB = ExamRepository.getEvaluationReport(scenB.submissionId);
+    const subB = (await ExamRepository.getSubmission(scenB.submissionId))!;
+    const exam = (await ExamRepository.getExam(subB.examId))!;
+    const reportB = await ExamRepository.getEvaluationReport(scenB.submissionId);
 
     const pdfBytes = generateStudentReportPDF(reportB, exam, {
       examDate: subB.submittedAt,
@@ -158,12 +158,12 @@ describe('Student Examination Report Card Refinement (Iteration 2)', () => {
     expect(raw).not.toContain('0 / 30');
   });
 
-  it('generates a balanced 3-page report for Scenario C (Rohan Verma) with concrete revision steps', () => {
-    const seeded = seedThreeDevelopmentScenarios();
+  it('generates a balanced 3-page report for Scenario C (Rohan Verma) with concrete revision steps', async () => {
+    const seeded = await seedThreeDevelopmentScenarios();
     const scenC = seeded.find((s) => s.scenario === 'C')!;
-    const subC = ExamRepository.getSubmission(scenC.submissionId)!;
-    const exam = ExamRepository.getExam(subC.examId)!;
-    const reportC = ExamRepository.getEvaluationReport(scenC.submissionId);
+    const subC = (await ExamRepository.getSubmission(scenC.submissionId))!;
+    const exam = (await ExamRepository.getExam(subC.examId))!;
+    const reportC = await ExamRepository.getEvaluationReport(scenC.submissionId);
 
     const pdfBytes = generateStudentReportPDF(reportC, exam, {
       examDate: subC.submittedAt,
@@ -178,16 +178,16 @@ describe('Student Examination Report Card Refinement (Iteration 2)', () => {
     expect(raw).toContain('Mohammed Daniyal');
   });
 
-  it('wraps extremely long student names, exam titles, and multi-line instructor feedback cleanly without clipping', () => {
-    const seeded = seedThreeDevelopmentScenarios();
+  it('wraps extremely long student names, exam titles, and multi-line instructor feedback cleanly without clipping', async () => {
+    const seeded = await seedThreeDevelopmentScenarios();
     const scenA = seeded.find((s) => s.scenario === 'A')!;
-    const subA = ExamRepository.getSubmission(scenA.submissionId)!;
+    const subA = (await ExamRepository.getSubmission(scenA.submissionId))!;
     const exam = {
-      ...ExamRepository.getExam(subA.examId)!,
+      ...(await ExamRepository.getExam(subA.examId))!,
       title:
         'Comprehensive Frontend Web Engineering Foundations & Semantic Architecture Assessment Cohort Fall 2026',
     };
-    const baseReport = ExamRepository.getEvaluationReport(scenA.submissionId);
+    const baseReport = await ExamRepository.getEvaluationReport(scenA.submissionId);
 
     const longFeedbackTail = 'verify grid-template-columns wrapping behavior across narrow viewports.';
     const stressedReport = {
@@ -220,17 +220,17 @@ describe('Student Examination Report Card Refinement (Iteration 2)', () => {
     expect((raw.match(/\bc\b/g) || []).length).toBeGreaterThan(50);
   });
 
-  it('reads current root signature.png cleanly at generation time without stale caching and keeps short recommendation lists together', () => {
+  it('reads current root signature.png cleanly at generation time without stale caching and keeps short recommendation lists together', async () => {
     const rawSig = fs.readFileSync(path.resolve(process.cwd(), 'signature.png'));
     const asset = getSignatureAsset();
     expect(asset).not.toBeNull();
     expect(asset!.dataUri).toBe(`data:image/png;base64,${rawSig.toString('base64')}`);
 
-    const seeded = seedThreeDevelopmentScenarios();
+    const seeded = await seedThreeDevelopmentScenarios();
     const scenB = seeded.find((s) => s.scenario === 'B')!;
-    const subB = ExamRepository.getSubmission(scenB.submissionId)!;
-    const exam = ExamRepository.getExam(subB.examId)!;
-    const reportB = ExamRepository.getEvaluationReport(scenB.submissionId);
+    const subB = (await ExamRepository.getSubmission(scenB.submissionId))!;
+    const exam = (await ExamRepository.getExam(subB.examId))!;
+    const reportB = await ExamRepository.getEvaluationReport(scenB.submissionId);
 
     const pdfBytes = generateStudentReportPDF(reportB, exam);
     const raw = pdfRawUnescaped(pdfBytes);

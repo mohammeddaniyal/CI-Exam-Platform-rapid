@@ -97,18 +97,35 @@ export function isValidAccessCode(code: string): boolean {
   return regex.test(normalized);
 }
 
+function scryptAsync(
+  password: string,
+  salt: string,
+  keyLen: number,
+  options: crypto.ScryptOptions
+): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, keyLen, options, (err, derivedKey) => {
+      if (err) {
+        reject(err);
+        return;
+      }
+      resolve(derivedKey);
+    });
+  });
+}
+
 /**
- * Hashes a plaintext Private Access Code using scrypt with a fresh cryptographic salt.
+ * Hashes a plaintext Private Access Code using async scrypt with a fresh cryptographic salt.
  * Plaintext is never persisted.
  */
-export function hashAccessCode(plainCode: string): { hash: string; salt: string } {
+export async function hashAccessCode(plainCode: string): Promise<{ hash: string; salt: string }> {
   const normalized = normalizeAccessCode(plainCode);
   if (!isValidAccessCode(normalized)) {
     throw new Error('Cannot hash invalid access code format.');
   }
 
   const salt = crypto.randomBytes(SALT_BYTES).toString('hex');
-  const derivedKey = crypto.scryptSync(normalized, salt, KEY_LEN, SCRYPT_PARAMS);
+  const derivedKey = await scryptAsync(normalized, salt, KEY_LEN, SCRYPT_PARAMS);
 
   return {
     hash: derivedKey.toString('hex'),
@@ -118,15 +135,19 @@ export function hashAccessCode(plainCode: string): { hash: string; salt: string 
 
 /**
  * Verifies a candidate Private Access Code against a stored scrypt hash and salt
- * using constant-time timingSafeEqual comparison.
+ * using async scrypt and constant-time timingSafeEqual comparison.
  */
-export function verifyAccessCode(candidateCode: string, storedHash: string, salt: string): boolean {
+export async function verifyAccessCode(
+  candidateCode: string,
+  storedHash: string,
+  salt: string
+): Promise<boolean> {
   try {
     if (!candidateCode || !storedHash || !salt) return false;
     const normalized = normalizeAccessCode(candidateCode);
     if (!isValidAccessCode(normalized)) return false;
 
-    const candidateKey = crypto.scryptSync(normalized, salt, KEY_LEN, SCRYPT_PARAMS);
+    const candidateKey = await scryptAsync(normalized, salt, KEY_LEN, SCRYPT_PARAMS);
     const storedBuffer = Buffer.from(storedHash, 'hex');
 
     if (candidateKey.length !== storedBuffer.length) {

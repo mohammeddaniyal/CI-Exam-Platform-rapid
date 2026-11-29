@@ -10,6 +10,8 @@
 |---|---|
 | **Clean & Distraction-Free** | Assessment screens must prioritize candidate focus. Minimize superfluous decorative elements, banners, and animations. |
 | **Brand Compliance** | The official brand is strictly **Code Impact**. The phrase "Code Impact Academy" must never appear. |
+| **Homepage Positioning** | Communicate clearly to students and parents using non-technical educational positioning (*"Curriculum-Based Assessment — Understand. Apply. Demonstrate."*) across the 3 core workflow cards (`Student Examination`, `Check Your Result`, `Instructor Workspace`). |
+| **Fullscreen & Navigation UX** | Request fullscreen solely on explicit user click, exit cleanly across every terminal path (`submitted`, `force_submitted`, `expired`, `disqualified`), keep active answers/fullscreen intact if a submit fails, and guard active sessions cleanly against accidental Back/Forward navigation with a non-punitive warning banner (`4s` cooldown) detached immediately once terminal. |
 | **Semantic Clarity** | Use strong typographic hierarchy and color cues to indicate question states, time warnings, and submission status. |
 | **Keyboard Accessibility** | All forms, multiple-choice options, tabs, and navigation controls must be operable via standard keyboard interactions. |
 | **Responsive Usability** | Optimized for desktop environments (minimum 1024px width) for dual-pane code editing, with adaptive layouts for tablets. |

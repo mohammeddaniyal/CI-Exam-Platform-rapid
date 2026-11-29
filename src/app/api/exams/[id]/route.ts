@@ -8,7 +8,13 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const session = ExamRepository.getStudentExamPayload(id);
+    const { searchParams } = new URL(request.url);
+    const summaryFlag = searchParams.get('summary');
+    const isSummary = summaryFlag === '1' || summaryFlag === 'true';
+
+    const session = isSummary
+      ? await ExamRepository.getStudentExamSummary(id)
+      : await ExamRepository.getStudentExamPayload(id);
 
     if (!session) {
       return NextResponse.json(
@@ -18,8 +24,9 @@ export async function GET(
     }
 
     return NextResponse.json({ session });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || 'Failed to load exam' }, { status: 500 });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to load exam';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
@@ -35,7 +42,42 @@ export async function PUT(
     const body = await request.json();
 
     if (body.action === 'publish') {
-      const exam = ExamRepository.publishExam(id);
+      const exam = await ExamRepository.publishExam(id);
+      return NextResponse.json({ exam });
+    }
+
+    if (body.action === 'update_settings') {
+      const payload = body.settings && typeof body.settings === 'object' ? body.settings : body;
+      try {
+        const exam = await ExamRepository.updateExamConfig(id, payload);
+        return NextResponse.json({ exam });
+      } catch (err: any) {
+        const status = /Structural edits/i.test(err.message || '') ? 409 : 400;
+        return NextResponse.json({ error: err.message || 'Failed to update settings' }, { status });
+      }
+    }
+
+    if (body.action === 'pause') {
+      const result = await ExamRepository.pauseExam(id, body.reason);
+      return NextResponse.json(result);
+    }
+
+    if (body.action === 'resume') {
+      const result = await ExamRepository.resumeExam(id, body.reason);
+      return NextResponse.json(result);
+    }
+
+    if (body.action === 'extend_global_time') {
+      const result = await ExamRepository.extendExamGlobalTime(
+        id,
+        Number(body.additionalMinutes),
+        body.reason
+      );
+      return NextResponse.json(result);
+    }
+
+    if (body.action === 'close') {
+      const exam = await ExamRepository.closeExam(id, body.reason);
       return NextResponse.json({ exam });
     }
 

@@ -3,9 +3,9 @@ import { ExamRepository } from '@/lib/data/exam-repository';
 import { generateStudentReportPDF, generateInstructorReportPDF } from '@/lib/pdf/report-generator';
 
 describe('Priority 3 — Evaluation & Reporting Suite', () => {
-  it('M3.1 — should evaluate objective questions automatically while holding practical questions pending', () => {
+  it('M3.1 — should evaluate objective questions automatically while holding practical questions pending', async () => {
     // Create an exam with both objective questions and a practical question
-    const exam = ExamRepository.createExam({
+    const exam = await ExamRepository.createExam({
       title: 'Full Stack HTML/CSS Evaluation Assessment',
       description: 'Comprehensive test covering objective and practical items.',
       instructions: 'Answer all questions carefully.',
@@ -20,33 +20,33 @@ describe('Priority 3 — Evaluation & Reporting Suite', () => {
       ]
     });
 
-    ExamRepository.publishExam(exam.id);
+    await ExamRepository.publishExam(exam.id);
 
     // Start a student submission
-    const submission = ExamRepository.startSubmission(exam.id, {
+    const submission = await ExamRepository.startSubmission(exam.id, {
       studentName: 'Alex Rivera',
       studentEmail: 'alex@example.com',
       studentId: 'STU-9801'
     });
 
     // Provide correct answers for objective questions
-    ExamRepository.saveAnswer(submission.id, {
+    await ExamRepository.saveAnswer(submission.id, {
       questionId: 'HTML-D01-S02-001',
       value: 'B' // correct
     });
 
-    ExamRepository.saveAnswer(submission.id, {
+    await ExamRepository.saveAnswer(submission.id, {
       questionId: 'HTML-D02-S03-001',
       value: ['A', 'C'] // correct multi-select (all-or-nothing)
     });
 
-    ExamRepository.saveAnswer(submission.id, {
+    await ExamRepository.saveAnswer(submission.id, {
       questionId: 'CSS-D15-S02-001',
       value: 'var(--brand-color)' // correct completion
     });
 
     // Submit practical code
-    ExamRepository.saveAnswer(submission.id, {
+    await ExamRepository.saveAnswer(submission.id, {
       questionId: 'CSS-D12-S02-001',
       value: {
         html: '<div class="gallery"><div>1</div><div>2</div><div>3</div></div>',
@@ -55,7 +55,7 @@ describe('Priority 3 — Evaluation & Reporting Suite', () => {
     });
 
     // Finalize submission
-    const result = ExamRepository.finalizeSubmission(submission.id);
+    const result = await ExamRepository.finalizeSubmission(submission.id);
 
     // Objective marks: 1 + 2 + 2 = 5 pts
     // Practical marks: 0 auto pts (pending review)
@@ -73,8 +73,8 @@ describe('Priority 3 — Evaluation & Reporting Suite', () => {
     expect(result.report.summary.incorrectCount).toBe(0);
   });
 
-  it('M3.1 — should enforce all-or-nothing scoring for multi-select questions', () => {
-    const exam = ExamRepository.createExam({
+  it('M3.1 — should enforce all-or-nothing scoring for multi-select questions', async () => {
+    const exam = await ExamRepository.createExam({
       title: 'Multi-Select Scoring Test',
       description: 'Verifies all-or-nothing grading behavior',
       instructions: 'Select all correct answers.',
@@ -82,29 +82,29 @@ describe('Priority 3 — Evaluation & Reporting Suite', () => {
       status: 'draft',
       questionIds: ['HTML-D02-S03-001'] // correct is ['A', 'C'], 2 pts
     });
-    ExamRepository.publishExam(exam.id);
+    await ExamRepository.publishExam(exam.id);
 
     // Sub 1: Partial selection only ['A'] -> 0 pts
-    const sub1 = ExamRepository.startSubmission(exam.id, { studentName: 'Partial Student' });
-    ExamRepository.saveAnswer(sub1.id, { questionId: 'HTML-D02-S03-001', value: ['A'] });
-    const res1 = ExamRepository.finalizeSubmission(sub1.id);
+    const sub1 = await ExamRepository.startSubmission(exam.id, { studentName: 'Partial Student' });
+    await ExamRepository.saveAnswer(sub1.id, { questionId: 'HTML-D02-S03-001', value: ['A'] });
+    const res1 = await ExamRepository.finalizeSubmission(sub1.id);
     expect(res1.submission.marksObtained).toBe(0);
 
     // Sub 2: Correct + Extra selection ['A', 'C', 'B'] -> 0 pts
-    const sub2 = ExamRepository.startSubmission(exam.id, { studentName: 'Over-selected Student' });
-    ExamRepository.saveAnswer(sub2.id, { questionId: 'HTML-D02-S03-001', value: ['A', 'C', 'B'] });
-    const res2 = ExamRepository.finalizeSubmission(sub2.id);
+    const sub2 = await ExamRepository.startSubmission(exam.id, { studentName: 'Over-selected Student' });
+    await ExamRepository.saveAnswer(sub2.id, { questionId: 'HTML-D02-S03-001', value: ['A', 'C', 'B'] });
+    const res2 = await ExamRepository.finalizeSubmission(sub2.id);
     expect(res2.submission.marksObtained).toBe(0);
 
     // Sub 3: Exact match in different order ['C', 'A'] -> 2 pts
-    const sub3 = ExamRepository.startSubmission(exam.id, { studentName: 'Exact Student' });
-    ExamRepository.saveAnswer(sub3.id, { questionId: 'HTML-D02-S03-001', value: ['C', 'A'] });
-    const res3 = ExamRepository.finalizeSubmission(sub3.id);
+    const sub3 = await ExamRepository.startSubmission(exam.id, { studentName: 'Exact Student' });
+    await ExamRepository.saveAnswer(sub3.id, { questionId: 'HTML-D02-S03-001', value: ['C', 'A'] });
+    const res3 = await ExamRepository.finalizeSubmission(sub3.id);
     expect(res3.submission.marksObtained).toBe(2);
   });
 
-  it('M3.2 — should grade practical questions with predefined criteria and validate bounds', () => {
-    const exam = ExamRepository.createExam({
+  it('M3.2 — should grade practical questions with predefined criteria and validate bounds', async () => {
+    const exam = await ExamRepository.createExam({
       title: 'Practical Grading Test Exam',
       description: 'Testing manual rubrics',
       instructions: 'Complete code.',
@@ -112,35 +112,35 @@ describe('Priority 3 — Evaluation & Reporting Suite', () => {
       status: 'draft',
       questionIds: ['CSS-D12-S02-001'] // practical, criteria: crit-1 (2 pts), crit-2 (2 pts), crit-3 (1 pt) = 5 pts
     });
-    ExamRepository.publishExam(exam.id);
+    await ExamRepository.publishExam(exam.id);
 
-    const sub = ExamRepository.startSubmission(exam.id, { studentName: 'Coding Candidate' });
-    ExamRepository.saveAnswer(sub.id, {
+    const sub = await ExamRepository.startSubmission(exam.id, { studentName: 'Coding Candidate' });
+    await ExamRepository.saveAnswer(sub.id, {
       questionId: 'CSS-D12-S02-001',
       value: { html: '<div class="gallery"></div>', css: '.gallery { display: grid; }' }
     });
-    ExamRepository.finalizeSubmission(sub.id);
+    await ExamRepository.finalizeSubmission(sub.id);
 
     // Attempt invalid criteria marks: exceeds max
-    expect(() => {
+    await expect(
       ExamRepository.gradePracticalQuestion(sub.id, 'CSS-D12-S02-001', {
         'crit-1': 3, // max is 2
         'crit-2': 1,
         'crit-3': 1
-      });
-    }).toThrow(/exceeds maximum criterion marks/);
+      })
+    ).rejects.toThrow(/exceeds maximum criterion marks/);
 
     // Attempt negative criteria marks
-    expect(() => {
+    await expect(
       ExamRepository.gradePracticalQuestion(sub.id, 'CSS-D12-S02-001', {
         'crit-1': -1,
         'crit-2': 1,
         'crit-3': 1
-      });
-    }).toThrow(/Invalid mark/);
+      })
+    ).rejects.toThrow(/Invalid mark/);
 
     // Valid grading: crit-1: 2/2, crit-2: 1.5/2, crit-3: 1/1 = 4.5 pts
-    const graded = ExamRepository.gradePracticalQuestion(
+    const graded = await ExamRepository.gradePracticalQuestion(
       sub.id,
       'CSS-D12-S02-001',
       {
@@ -156,12 +156,12 @@ describe('Priority 3 — Evaluation & Reporting Suite', () => {
     expect(graded.submission.percentage).toBe(90);
 
     // Finalize evaluation
-    const finalized = ExamRepository.finalizeGrading(sub.id);
+    const finalized = await ExamRepository.finalizeGrading(sub.id);
     expect(finalized.evaluationStatus).toBe('ready_to_publish');
   });
 
-  it('M3.3 — should generate valid Student Report PDF with magic bytes %PDF-', () => {
-    const exam = ExamRepository.createExam({
+  it('M3.3 — should generate valid Student Report PDF with magic bytes %PDF-', async () => {
+    const exam = await ExamRepository.createExam({
       title: 'HTML & CSS Diagnostic Test',
       description: 'End-of-unit assessment',
       instructions: 'Do your best.',
@@ -170,17 +170,17 @@ describe('Priority 3 — Evaluation & Reporting Suite', () => {
       status: 'draft',
       questionIds: ['HTML-D01-S02-001', 'CSS-D15-S02-001']
     });
-    ExamRepository.publishExam(exam.id);
+    await ExamRepository.publishExam(exam.id);
 
-    const sub = ExamRepository.startSubmission(exam.id, {
+    const sub = await ExamRepository.startSubmission(exam.id, {
       studentName: 'Samantha Green',
       studentEmail: 'samantha@example.com'
     });
-    ExamRepository.saveAnswer(sub.id, { questionId: 'HTML-D01-S02-001', value: 'B' });
-    ExamRepository.saveAnswer(sub.id, { questionId: 'CSS-D15-S02-001', value: 'var(--brand-color)' });
-    ExamRepository.finalizeSubmission(sub.id);
+    await ExamRepository.saveAnswer(sub.id, { questionId: 'HTML-D01-S02-001', value: 'B' });
+    await ExamRepository.saveAnswer(sub.id, { questionId: 'CSS-D15-S02-001', value: 'var(--brand-color)' });
+    await ExamRepository.finalizeSubmission(sub.id);
 
-    const report = ExamRepository.getEvaluationReport(sub.id);
+    const report = await ExamRepository.getEvaluationReport(sub.id);
     const pdfBytes = generateStudentReportPDF(report, exam);
 
     expect(pdfBytes).toBeInstanceOf(Uint8Array);
@@ -191,8 +191,8 @@ describe('Priority 3 — Evaluation & Reporting Suite', () => {
     expect(headerStr).toBe('%PDF-');
   });
 
-  it('M3.3 — should generate valid Instructor Audit PDF with complete candidate and answer breakdown', () => {
-    const exam = ExamRepository.createExam({
+  it('M3.3 — should generate valid Instructor Audit PDF with complete candidate and answer breakdown', async () => {
+    const exam = await ExamRepository.createExam({
       title: 'Instructor Audit Verification Exam',
       description: 'Audit report generation check',
       instructions: 'Testing instructor answer sheet.',
@@ -201,18 +201,18 @@ describe('Priority 3 — Evaluation & Reporting Suite', () => {
       status: 'draft',
       questionIds: ['HTML-D01-S02-001', 'HTML-D02-S03-001']
     });
-    ExamRepository.publishExam(exam.id);
+    await ExamRepository.publishExam(exam.id);
 
-    const sub = ExamRepository.startSubmission(exam.id, {
+    const sub = await ExamRepository.startSubmission(exam.id, {
       studentName: 'Morgan Freeman',
       studentEmail: 'morgan@example.com',
       studentId: 'INS-0042'
     });
-    ExamRepository.saveAnswer(sub.id, { questionId: 'HTML-D01-S02-001', value: 'A' }); // incorrect
-    ExamRepository.finalizeSubmission(sub.id);
+    await ExamRepository.saveAnswer(sub.id, { questionId: 'HTML-D01-S02-001', value: 'A' }); // incorrect
+    await ExamRepository.finalizeSubmission(sub.id);
 
-    const storedSub = ExamRepository.getSubmission(sub.id)!;
-    const report = ExamRepository.getEvaluationReport(sub.id);
+    const storedSub = (await ExamRepository.getSubmission(sub.id))!;
+    const report = await ExamRepository.getEvaluationReport(sub.id);
     const pdfBytes = generateInstructorReportPDF(report, exam, storedSub);
 
     expect(pdfBytes).toBeInstanceOf(Uint8Array);
@@ -222,8 +222,8 @@ describe('Priority 3 — Evaluation & Reporting Suite', () => {
     expect(headerStr).toBe('%PDF-');
   });
 
-  it('M3.1 — should compute strengths, weak areas, and curriculum-traced recommendations', () => {
-    const exam = ExamRepository.createExam({
+  it('M3.1 — should compute strengths, weak areas, and curriculum-traced recommendations', async () => {
+    const exam = await ExamRepository.createExam({
       title: 'Curriculum Traceability Diagnostic',
       description: 'Check diagnosis',
       instructions: 'Take exam.',
@@ -231,16 +231,16 @@ describe('Priority 3 — Evaluation & Reporting Suite', () => {
       status: 'draft',
       questionIds: ['HTML-D01-S02-001', 'HTML-D01-S08-001', 'CSS-D15-S02-001']
     });
-    ExamRepository.publishExam(exam.id);
+    await ExamRepository.publishExam(exam.id);
 
-    const sub = ExamRepository.startSubmission(exam.id, { studentName: 'Jordan Lee' });
+    const sub = await ExamRepository.startSubmission(exam.id, { studentName: 'Jordan Lee' });
     // Correct for HTML-D01-S02-001
-    ExamRepository.saveAnswer(sub.id, { questionId: 'HTML-D01-S02-001', value: 'B' });
+    await ExamRepository.saveAnswer(sub.id, { questionId: 'HTML-D01-S02-001', value: 'B' });
     // Incorrect for HTML-D01-S08-001
-    ExamRepository.saveAnswer(sub.id, { questionId: 'HTML-D01-S08-001', value: 'A' });
-    ExamRepository.finalizeSubmission(sub.id);
+    await ExamRepository.saveAnswer(sub.id, { questionId: 'HTML-D01-S08-001', value: 'A' });
+    await ExamRepository.finalizeSubmission(sub.id);
 
-    const report = ExamRepository.getEvaluationReport(sub.id);
+    const report = await ExamRepository.getEvaluationReport(sub.id);
     expect(report.topicBreakdown).toBeDefined();
 
     // Check recommendations contain source file references

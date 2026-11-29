@@ -4,7 +4,7 @@ import { ExamRepository } from '../src/lib/data/exam-repository';
 import { verifyAccessCode } from '../src/lib/security/credentials';
 import { generateStudentReportPDF, generateInstructorReportPDF } from '../src/lib/pdf/report-generator';
 
-export function runFullWorkflowVerification() {
+export async function runFullWorkflowVerification() {
   console.log('========================================================================================');
   console.log('VERIFYING 3-SCENARIO DEVELOPMENT DATASET & END-TO-END WORKFLOW');
   console.log('========================================================================================\n');
@@ -15,7 +15,7 @@ export function runFullWorkflowVerification() {
   }
 
   const credentials: Array<any> = JSON.parse(fs.readFileSync(credsPath, 'utf-8'));
-  const allSubmissions = ExamRepository.listAllSubmissions();
+  const allSubmissions = await ExamRepository.listAllSubmissions();
 
   if (allSubmissions.length !== 3 || credentials.length !== 3) {
     throw new Error(`Expected exactly 3 submissions, found ${allSubmissions.length} in repo / ${credentials.length} in credentials.`);
@@ -30,14 +30,14 @@ export function runFullWorkflowVerification() {
     throw new Error('Expected Scenarios A, B, and C in .test-credentials.json.');
   }
 
-  const subA = ExamRepository.getSubmission(scenA.submissionId)!;
-  const subB = ExamRepository.getSubmission(scenB.submissionId)!;
-  const subC = ExamRepository.getSubmission(scenC.submissionId)!;
+  const subA = (await ExamRepository.getSubmission(scenA.submissionId))!;
+  const subB = (await ExamRepository.getSubmission(scenB.submissionId))!;
+  const subC = (await ExamRepository.getSubmission(scenC.submissionId))!;
 
   if (subA.evaluationStatus !== 'published' || !subA.passed) {
     throw new Error('Scenario A should be published and passing.');
   }
-  const reportB = ExamRepository.getEvaluationReport(subB.id);
+  const reportB = await ExamRepository.getEvaluationReport(subB.id);
   const bPracticals = reportB.questionResults.filter((q: any) => q.type === 'practical');
   if (
     subB.evaluationStatus !== 'needs_manual_review' ||
@@ -57,17 +57,17 @@ export function runFullWorkflowVerification() {
   console.log(`Scenario C (${subC.studentName}): ${subC.marksObtained}/${subC.totalMarks} (${subC.evaluationStatus})`);
 
   // Verify access code check on Scenario A & C
-  if (!verifyAccessCode(scenA.accessCode, subA.accessCodeHash!, subA.accessCodeSalt!)) {
+  if (!(await verifyAccessCode(scenA.accessCode, subA.accessCodeHash!, subA.accessCodeSalt!))) {
     throw new Error('Scenario A access code check failed.');
   }
-  if (verifyAccessCode('WRONG-CODE', subA.accessCodeHash!, subA.accessCodeSalt!)) {
+  if (await verifyAccessCode('WRONG-CODE', subA.accessCodeHash!, subA.accessCodeSalt!)) {
     throw new Error('Wrong access code was not rejected.');
   }
   console.log('Student Reference + Private Access Code verification passed.');
 
   // Verify PDF generation on Scenario A
-  const exam = ExamRepository.getExam('exam-html-css-foundations')!;
-  const reportA = ExamRepository.getEvaluationReport(subA.id);
+  const exam = (await ExamRepository.getExam('exam-html-css-foundations'))!;
+  const reportA = await ExamRepository.getEvaluationReport(subA.id);
   const studentPdf = generateStudentReportPDF(reportA, exam);
   const instructorPdf = generateInstructorReportPDF(reportA, exam, subA);
   if (String.fromCharCode(...studentPdf.slice(0, 5)) !== '%PDF-' || String.fromCharCode(...instructorPdf.slice(0, 5)) !== '%PDF-') {
@@ -77,10 +77,9 @@ export function runFullWorkflowVerification() {
 }
 
 if (require.main === module || process.argv[1]?.endsWith('verify-testing-workflow.ts')) {
-  try {
-    runFullWorkflowVerification();
-  } catch (err: any) {
-    console.error('Verification failed:', err.message);
+  runFullWorkflowVerification().catch((err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('Verification failed:', message);
     process.exit(1);
-  }
+  });
 }

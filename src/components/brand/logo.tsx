@@ -35,6 +35,7 @@ export function CodeImpactLogo({
       alt="Code Impact"
       width={iconDimensions.width}
       height={iconDimensions.height}
+      decoding="async"
       className={`rounded-lg object-contain shrink-0 shadow-xs select-none`}
       style={{
         width: `${iconDimensions.width}px`,

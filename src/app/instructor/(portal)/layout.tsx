@@ -1,27 +1,16 @@
 import Link from 'next/link';
-import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
 import { CodeImpactLogo } from '@/components/brand/logo';
 import { Button } from '@/components/ui/button';
 import { InstructorSignOutButton } from '@/components/instructor/sign-out-button';
-import {
-  INSTRUCTOR_AUTH_COOKIE_NAME,
-  verifyInstructorSessionToken,
-} from '@/lib/security/instructor-auth';
-import { PlusCircle, FileText, CheckSquare, ArrowLeft } from 'lucide-react';
+import { requireInstructorServerSession } from '@/lib/security/instructor-server';
+import { PlusCircle, FileText, CheckSquare, ArrowLeft, Activity } from 'lucide-react';
 
 export default async function InstructorLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(INSTRUCTOR_AUTH_COOKIE_NAME)?.value;
-  const isAuthenticated = await verifyInstructorSessionToken(token);
-
-  if (!isAuthenticated) {
-    redirect('/instructor/login');
-  }
+  await requireInstructorServerSession();
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
@@ -41,6 +30,11 @@ export default async function InstructorLayout({
             <Link href="/instructor/exams">
               <Button variant="ghost" size="sm" className="gap-2 text-xs">
                 <FileText className="w-4 h-4 text-[#005075]" /> Examinations
+              </Button>
+            </Link>
+            <Link href="/instructor/exams/exam-html-css-foundations/monitor">
+              <Button variant="ghost" size="sm" className="gap-2 text-xs">
+                <Activity className="w-4 h-4 text-emerald-600" /> Live Monitor
               </Button>
             </Link>
             <Link href="/instructor/submissions">

@@ -14,6 +14,11 @@ import { LiveCodePreview } from '@/components/exam/live-code-preview';
 import { resolvePracticalCode } from '@/lib/preview/build-preview-document';
 import { formatTimeRemaining } from '@/lib/utils';
 import {
+  attachExamNavigationGuards,
+  exitBrowserFullscreenSafely,
+  NAVIGATION_WARNING_MESSAGE,
+} from '@/lib/session/exam-navigation-guard';
+import {
   Clock,
   Bookmark,
   ChevronLeft,
@@ -28,8 +33,59 @@ import {
   Copy,
   Home,
   ArrowRight,
-  ShieldCheck
+  ShieldCheck,
+  Maximize2,
+  Minimize2,
+  Wifi,
+  WifiOff,
+  PauseCircle,
+  Ban,
+  ShieldAlert
 } from 'lucide-react';
+
+interface LiveSessionState {
+  sessionId: string;
+  sessionStatus: string;
+  connectionStatus: 'connected' | 'disconnected';
+  effectiveDeadlineAt: string;
+  originalDeadlineAt: string;
+  remainingSeconds: number;
+  violationCount: number;
+  flaggedForReview: boolean;
+  fullscreenActive: boolean;
+  examPaused: boolean;
+  pausePolicy: 'freeze_timer' | 'keep_running';
+  heartbeatIntervalSeconds: number;
+  focusMode: {
+    enabled: boolean;
+    requireFullscreen: boolean;
+    violationPolicy: 'warn_and_flag' | 'auto_submit_on_second';
+    allowReentry: boolean;
+    maxWarningsBeforeFlag: number;
+  };
+  canEditAnswers: boolean;
+  canSubmit: boolean;
+  hasSubmitted: boolean;
+  supersededByNewTab: boolean;
+  sameActiveTab?: boolean;
+  suspensionReason?: string;
+  disqualifiedReason?: string;
+  forceSubmittedReason?: string;
+  autoSubmittedReason?: string;
+}
+
+function getOrCreateTabToken(examId: string, submissionId: string): string {
+  const key = `ci_tab_${examId}_${submissionId}`;
+  try {
+    const existing = sessionStorage.getItem(key);
+    if (existing) return existing;
+    const generated = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    sessionStorage.setItem(key, generated);
+    return generated;
+  } catch {
+    return `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+}
 
 function isAnswerPopulated(val: unknown): boolean {
   if (val === undefined || val === null || val === '') return false;
@@ -73,9 +129,28 @@ export default function TakeExamPage({
   const saveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const pendingSavesRef = useRef<Record<string, { questionId: string; val: any; isReview: boolean }>>({});
 
-  // Timer state in seconds remaining
+  // Timer state in seconds remaining + authoritative live session state
   const [secondsRemaining, setSecondsRemaining] = useState<number>(1800);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
+  const [liveSession, setLiveSession] = useState<LiveSessionState | null>(null);
+  const tabIdRef = useRef<string>('');
+  const isTabHiddenRef = useRef<boolean>(false);
+  const suppressFsEventRef = useRef<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
+  const isTerminalSessionRef = useRef<boolean>(false);
+  const isNavGuardActiveRef = useRef<boolean>(false);
+
+  // Focus mode & connectivity UX states
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [fullscreenError, setFullscreenError] = useState<string | null>(null);
+  const [requiresFullscreenEntry, setRequiresFullscreenEntry] = useState<boolean>(false);
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [navigationWarning, setNavigationWarning] = useState<string | null>(null);
+  const [violationBanner, setViolationBanner] = useState<{
+    message: string;
+    count: number;
+    severity: 'warning' | 'flagged';
+  } | null>(null);
 
   // Confirmation and submission states
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -86,40 +161,145 @@ export default function TakeExamPage({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isMobilePaletteOpen, setIsMobilePaletteOpen] = useState(false);
 
-  // 1. Initial Load: Fetch exam session and existing submission state
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      isNavGuardActiveRef.current = false;
+      // StrictMode-safe cleanup: only exit fullscreen on unmount when terminal or navigating away from /take
+      const leavingTakeRoute =
+        typeof window !== 'undefined' && !window.location.pathname.includes('/take');
+      if (isTerminalSessionRef.current || leavingTakeRoute) {
+        suppressFsEventRef.current = true;
+        void exitBrowserFullscreenSafely();
+      }
+    };
+  }, []);
+
+  const completeTerminalCleanup = async () => {
+    isTerminalSessionRef.current = true;
+    isNavGuardActiveRef.current = false;
+    suppressFsEventRef.current = true;
+    if (isMountedRef.current) {
+      setNavigationWarning(null);
+    }
+    await exitBrowserFullscreenSafely();
+    if (isMountedRef.current) {
+      setIsFullscreen(false);
+      setRequiresFullscreenEntry(false);
+    }
+  };
+
+  const syncFromLiveSnapshot = async (snapshot: LiveSessionState | null | undefined) => {
+    if (!snapshot || !isMountedRef.current) return;
+    setLiveSession(snapshot);
+    setSecondsRemaining(snapshot.remainingSeconds);
+
+    const isTerminal = Boolean(
+      snapshot.hasSubmitted ||
+      snapshot.sessionStatus === 'disqualified' ||
+      snapshot.sessionStatus === 'submitted' ||
+      snapshot.sessionStatus === 'force_submitted' ||
+      snapshot.sessionStatus === 'expired'
+    );
+
+    if (isTerminal) {
+      isTerminalSessionRef.current = true;
+      isNavGuardActiveRef.current = false;
+      suppressFsEventRef.current = true;
+
+      if (snapshot.hasSubmitted) {
+        try {
+          const res = await fetch(
+            `/api/submissions/${submissionId}?tabId=${encodeURIComponent(tabIdRef.current)}`,
+            {
+              headers: {
+                'x-session-tab-id': tabIdRef.current,
+              },
+            }
+          );
+          if (res.ok && isMountedRef.current) {
+            const data = await res.json();
+            if (data.submission && isMountedRef.current) {
+              setSubmission(data.submission);
+              setSubmissionReceipt(data.submission);
+            }
+          }
+        } catch {
+          // Fallback minimal receipt using snapshot
+        }
+      }
+
+      await completeTerminalCleanup();
+      if (snapshot.hasSubmitted && isMountedRef.current) {
+        setIsSubmitted(true);
+      }
+    }
+  };
+
+  // 1. Initial Load: Fetch exam session, existing submission, and register active tab session
   useEffect(() => {
     if (!submissionId) {
       router.push(`/exam/${id}`);
       return;
     }
 
+    tabIdRef.current = getOrCreateTabToken(id, submissionId);
+    if (typeof navigator !== 'undefined') {
+      setIsOnline(navigator.onLine);
+    }
+    if (typeof document !== 'undefined') {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+
     async function init() {
       try {
         const [examRes, subRes] = await Promise.all([
-          fetch(`/api/exams/${id}`),
-          fetch(`/api/submissions/${submissionId}`),
+          fetch(`/api/exams/${id}`, { signal: controller.signal }),
+          fetch(`/api/submissions/${submissionId}?tabId=${encodeURIComponent(tabIdRef.current)}`, {
+            signal: controller.signal,
+            headers: {
+              'x-session-tab-id': tabIdRef.current,
+            },
+          }),
         ]);
 
-        const examData = await examRes.json();
-        const subData = await subRes.json();
+        const examData = await examRes.json().catch(() => null);
+        const subData = await subRes.json().catch(() => null);
+        if (cancelled) return;
 
-        if (!examRes.ok || !subRes.ok) {
-          throw new Error('Failed to load active exam session.');
+        if (!examRes.ok || !subRes.ok || !examData?.session || !subData?.submission) {
+          throw new Error(
+            (subData && typeof subData.error === 'string' && subData.error) ||
+            'Failed to load active exam session.'
+          );
         }
 
-        setSession(examData.session);
+        const loadedExam = examData.session as StudentExamSession;
         const sub = subData.submission as ExamSubmission;
+        setSession(loadedExam);
         setSubmission(sub);
 
-        // If already submitted, transition to confirmation screen immediately
-        if (sub.status === 'submitted' || sub.status === 'evaluated') {
-          setIsSubmitted(true);
+        // If already submitted or expired, transition immediately
+        if (
+          sub.status === 'submitted' ||
+          sub.status === 'evaluated' ||
+          sub.sessionStatus === 'submitted' ||
+          sub.sessionStatus === 'force_submitted' ||
+          sub.sessionStatus === 'expired'
+        ) {
+          isTerminalSessionRef.current = true;
+          isNavGuardActiveRef.current = false;
+          suppressFsEventRef.current = true;
           setSubmissionReceipt(sub);
+          if (subData.session) setLiveSession(subData.session);
+          await completeTerminalCleanup();
+          if (isMountedRef.current) setIsSubmitted(true);
           return;
         }
-
-        setSession(examData.session);
-        setSubmission(sub);
 
         // Hydrate saved answers
         const savedAnswers: Record<string, any> = {};
@@ -134,28 +314,230 @@ export default function TakeExamPage({
         setAnswers(savedAnswers);
         setReviews(savedReviews);
 
-        // Compute remaining timer from server deadline
-        const deadline = new Date(sub.deadlineAt).getTime();
-        const now = Date.now();
-        const remaining = Math.max(0, Math.round((deadline - now) / 1000));
-        setSecondsRemaining(remaining);
-      } catch (err: any) {
-        setErrorMsg(err.message || 'Error initializing examination.');
+        if (sub.sessionStatus === 'disqualified') {
+          isTerminalSessionRef.current = true;
+          isNavGuardActiveRef.current = false;
+          suppressFsEventRef.current = true;
+          if (subData.session) setLiveSession(subData.session);
+          await completeTerminalCleanup();
+          return;
+        }
+
+        const initialSnap = subData.session as LiveSessionState | undefined;
+        const currentFullscreen = Boolean(typeof document !== 'undefined' && document.fullscreenElement);
+
+        let blockedFsNotice: string | null = null;
+        try {
+          const fsBlockedKey = `ci_fs_blocked_${submissionId}`;
+          if (sessionStorage.getItem(fsBlockedKey) === '1') {
+            sessionStorage.removeItem(fsBlockedKey);
+            blockedFsNotice =
+              'Your browser blocked automatic fullscreen activation. Click below to enter Fullscreen Focus Mode.';
+          }
+        } catch {
+          // Ignore sessionStorage errors
+        }
+
+        if (initialSnap?.supersededByNewTab) {
+          // Do not overwrite an active claimed tab on load; prompt candidate to explicitly reclaim if intended
+          await syncFromLiveSnapshot(initialSnap);
+          return;
+        }
+
+        const alreadyActiveOnSameTab = Boolean(
+          initialSnap &&
+          initialSnap.sameActiveTab &&
+          !initialSnap.supersededByNewTab &&
+          (initialSnap.sessionStatus === 'active' ||
+            initialSnap.sessionStatus === 'paused' ||
+            initialSnap.sessionStatus === 'suspended') &&
+          Boolean(initialSnap.fullscreenActive) === currentFullscreen
+        );
+
+        if (alreadyActiveOnSameTab && initialSnap) {
+          // Entry was already completed on the landing page for this same tab — skip redundant enter POST
+          await syncFromLiveSnapshot(initialSnap);
+          const fm = initialSnap.focusMode;
+          if (
+            fm?.enabled &&
+            fm?.requireFullscreen &&
+            !currentFullscreen &&
+            !initialSnap.hasSubmitted &&
+            initialSnap.sessionStatus !== 'disqualified'
+          ) {
+            if (blockedFsNotice) setFullscreenError(blockedFsNotice);
+            setRequiresFullscreenEntry(true);
+          }
+          return;
+        }
+
+        // Register/rejoin live session cleanly via enter action (direct navigation, reconnect, or fullscreen sync)
+        const enterRes = await fetch(`/api/submissions/${submissionId}/session`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            action: 'enter',
+            tabId: tabIdRef.current,
+            rulesAcknowledged: Boolean(sub.rulesAcknowledgedAt),
+            fullscreenActive: currentFullscreen,
+          }),
+        });
+        const enterData = await enterRes.json();
+        if (cancelled) return;
+        if (enterRes.ok && enterData.session) {
+          await syncFromLiveSnapshot(enterData.session);
+          const fm = enterData.session.focusMode;
+          if (
+            fm?.enabled &&
+            fm?.requireFullscreen &&
+            typeof document !== 'undefined' &&
+            !document.fullscreenElement &&
+            !enterData.session.hasSubmitted &&
+            enterData.session.sessionStatus !== 'disqualified'
+          ) {
+            if (blockedFsNotice) setFullscreenError(blockedFsNotice);
+            setRequiresFullscreenEntry(true);
+          }
+        } else {
+          // Fallback deadline sync
+          const deadline = new Date(sub.effectiveDeadlineAt || sub.deadlineAt).getTime();
+          setSecondsRemaining(Math.max(0, Math.round((deadline - Date.now()) / 1000)));
+        }
+      } catch (err: unknown) {
+        if ((err instanceof Error && err.name === 'AbortError') || cancelled) return;
+        setErrorMsg(err instanceof Error ? err.message : 'Error initializing examination.');
       }
     }
 
-    init();
+    void init();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, submissionId, router]);
 
-  // 2. Countdown Timer Loop
+  // Helper to manually refresh session state from server
+  const refreshLiveSessionState = async (action: 'heartbeat' | 'claim_tab' = 'heartbeat') => {
+    if (!submissionId || isSubmitted) return;
+    try {
+      const res = await fetch(`/api/submissions/${submissionId}/session`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-session-tab-id': tabIdRef.current,
+        },
+        body: JSON.stringify({ action, tabId: tabIdRef.current }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.session) {
+        await syncFromLiveSnapshot(data.session);
+      } else if (res.status === 409 && data?.session) {
+        await syncFromLiveSnapshot(data.session);
+      } else if (res.status === 401 && data?.error) {
+        setErrorMsg(data.error);
+      }
+    } catch {
+      // Transient failure; next heartbeat or online event recovers cleanly
+    }
+  };
+
+  // Helper to enter browser fullscreen with graceful failure handling
+  const requestBrowserFullscreen = async () => {
+    if (isTerminalSessionRef.current) return false;
+    setFullscreenError(null);
+    if (typeof document === 'undefined' || !document.documentElement?.requestFullscreen) {
+      setFullscreenError('Fullscreen API is unavailable in this browser environment.');
+      return false;
+    }
+    try {
+      suppressFsEventRef.current = true;
+      await document.documentElement.requestFullscreen();
+      if (!isMountedRef.current || isTerminalSessionRef.current) return false;
+      setIsFullscreen(true);
+      setRequiresFullscreenEntry(false);
+      await fetch(`/api/submissions/${submissionId}/session`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-session-tab-id': tabIdRef.current,
+        },
+        body: JSON.stringify({
+          action: 'enter',
+          tabId: tabIdRef.current,
+          rulesAcknowledged: true,
+          fullscreenActive: true,
+        }),
+      }).then(async (r) => {
+        if (r.ok && isMountedRef.current && !isTerminalSessionRef.current) {
+          const d = await r.json();
+          await syncFromLiveSnapshot(d.session);
+        }
+      });
+      return true;
+    } catch (err: any) {
+      if (isMountedRef.current) {
+        setFullscreenError(
+          err?.message || 'Browser blocked fullscreen request. Click the button again or allow fullscreen permissions.'
+        );
+      }
+      return false;
+    } finally {
+      setTimeout(() => {
+        if (isMountedRef.current && !isTerminalSessionRef.current) {
+          suppressFsEventRef.current = false;
+        }
+      }, 400);
+    }
+  };
+
+  const continueWithoutFullscreen = async () => {
+    setFullscreenError(null);
+    setRequiresFullscreenEntry(false);
+    setIsFullscreen(false);
+    if (submissionId) {
+      await fetch(`/api/submissions/${submissionId}/session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'enter',
+          tabId: tabIdRef.current,
+          rulesAcknowledged: true,
+          fullscreenActive: false,
+        }),
+      })
+        .then(async (r) => {
+          if (r.ok) {
+            const d = await r.json();
+            await syncFromLiveSnapshot(d.session);
+          }
+        })
+        .catch(() => { });
+    }
+  };
+
+  // 2. Countdown Timer Loop (freezes cleanly on global pause, suspend, or tab lock; anchored to server remainingSeconds)
   useEffect(() => {
+    if (
+      isSubmitted ||
+      !liveSession ||
+      liveSession.examPaused ||
+      liveSession.sessionStatus === 'paused' ||
+      liveSession.sessionStatus === 'suspended' ||
+      liveSession.sessionStatus === 'disqualified' ||
+      liveSession.supersededByNewTab ||
+      requiresFullscreenEntry
+    ) {
+      return;
+    }
     if (secondsRemaining <= 0) return;
 
     const interval = setInterval(() => {
       setSecondsRemaining((prev) => {
         if (prev <= 1) {
           clearInterval(interval);
-          handleAutoSubmit();
+          void handleAutoSubmit();
           return 0;
         }
         return prev - 1;
@@ -163,7 +545,223 @@ export default function TakeExamPage({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [secondsRemaining]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    isSubmitted,
+    liveSession?.examPaused,
+    liveSession?.sessionStatus,
+    liveSession?.supersededByNewTab,
+    requiresFullscreenEntry,
+    secondsRemaining > 0,
+  ]);
+
+  // 3. Periodic Server Heartbeat (every configured interval, e.g., 25s) + Online/Offline listeners
+  useEffect(() => {
+    if (
+      !submissionId ||
+      isSubmitted ||
+      liveSession?.sessionStatus === 'disqualified' ||
+      liveSession?.supersededByNewTab
+    ) {
+      return;
+    }
+
+    const intervalSec = Math.max(15, liveSession?.heartbeatIntervalSeconds ?? 25);
+    const hbInterval = setInterval(() => {
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        void refreshLiveSessionState('heartbeat');
+      }
+    }, intervalSec * 1000);
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      void refreshLiveSessionState('heartbeat');
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      clearInterval(hbInterval);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [submissionId, isSubmitted, liveSession?.heartbeatIntervalSeconds, liveSession?.sessionStatus]);
+
+  // 4. Focus Mode: Browser Fullscreen + Page Visibility API Violation Listeners
+  useEffect(() => {
+    if (!submissionId || isSubmitted || !liveSession?.focusMode?.enabled) return;
+
+    const sendFocusEvent = async (
+      type: 'tab_hidden' | 'tab_visible' | 'fullscreen_exited' | 'fullscreen_entered',
+      incidentId?: string
+    ) => {
+      try {
+        const res = await fetch(`/api/submissions/${submissionId}/session`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'violation',
+            type,
+            tabId: tabIdRef.current,
+            incidentId,
+          }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        await syncFromLiveSnapshot(data.session);
+
+        if (data.autoSubmitted) {
+          setViolationBanner({
+            message: 'Second focus violation detected. Your saved answers were automatically submitted under examination policy.',
+            count: data.session?.violationCount ?? 2,
+            severity: 'flagged',
+          });
+          return;
+        }
+
+        if (data.countedViolation) {
+          const count = data.session?.violationCount ?? 1;
+          const isStrict = liveSession.focusMode.violationPolicy === 'auto_submit_on_second';
+          setViolationBanner({
+            message:
+              count === 1
+                ? isStrict
+                  ? 'Warning (1/2): Leaving fullscreen or switching tabs was recorded. A second violation will auto-submit your exam.'
+                  : 'Warning #1: Leaving fullscreen or switching tabs was recorded for your examination log.'
+                : `Violation #${count} recorded and flagged for instructor review.`,
+            count,
+            severity: count >= 2 ? 'flagged' : 'warning',
+          });
+        }
+      } catch {
+        // Offline disconnections are not counted as violations
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (
+        isTerminalSessionRef.current ||
+        liveSession.examPaused ||
+        liveSession.sessionStatus === 'paused' ||
+        liveSession.sessionStatus === 'suspended' ||
+        liveSession.sessionStatus === 'disqualified' ||
+        liveSession.supersededByNewTab ||
+        requiresFullscreenEntry
+      ) {
+        return;
+      }
+
+      if (document.hidden) {
+        if (!isTabHiddenRef.current) {
+          isTabHiddenRef.current = true;
+          void sendFocusEvent('tab_hidden', `vis-${Date.now()}`);
+        }
+      } else if (isTabHiddenRef.current) {
+        isTabHiddenRef.current = false;
+        void sendFocusEvent('tab_visible');
+      }
+    };
+
+    const handleFullscreenChange = () => {
+      const activeFs = Boolean(document.fullscreenElement);
+      if (isMountedRef.current) {
+        setIsFullscreen(activeFs);
+      }
+
+      if (suppressFsEventRef.current || requiresFullscreenEntry || isTerminalSessionRef.current) return;
+      if (
+        liveSession.examPaused ||
+        liveSession.sessionStatus === 'paused' ||
+        liveSession.sessionStatus === 'suspended' ||
+        liveSession.sessionStatus === 'disqualified' ||
+        liveSession.supersededByNewTab
+      ) {
+        return;
+      }
+
+      if (!activeFs && liveSession.focusMode.requireFullscreen) {
+        void sendFocusEvent('fullscreen_exited', `fs-${Date.now()}`);
+      } else if (activeFs) {
+        void sendFocusEvent('fullscreen_entered');
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    submissionId,
+    isSubmitted,
+    requiresFullscreenEntry,
+    liveSession?.focusMode?.enabled,
+    liveSession?.focusMode?.requireFullscreen,
+    liveSession?.focusMode?.violationPolicy,
+    liveSession?.examPaused,
+    liveSession?.sessionStatus,
+    liveSession?.supersededByNewTab,
+  ]);
+
+  // 5. Application-Level Navigation Guard (Back/Forward History, Shortcuts & Unload Confirmation while Active)
+  const isNavGuardActive = Boolean(
+    submissionId &&
+    session &&
+    !isSubmitted &&
+    submission?.status === 'in_progress' &&
+    liveSession?.sessionStatus !== 'submitted' &&
+    liveSession?.sessionStatus !== 'force_submitted' &&
+    liveSession?.sessionStatus !== 'expired' &&
+    liveSession?.sessionStatus !== 'disqualified'
+  );
+  isNavGuardActiveRef.current = isNavGuardActive && !isTerminalSessionRef.current;
+
+  useEffect(() => {
+    if (!submissionId || !isNavGuardActive || typeof window === 'undefined') {
+      if (isMountedRef.current) {
+        setNavigationWarning(null);
+      }
+      return;
+    }
+
+    return attachExamNavigationGuards({
+      target: window,
+      submissionId,
+      isActive: () => isNavGuardActiveRef.current && !isTerminalSessionRef.current,
+      onNavigationAttempt: (trigger, incidentId) => {
+        if (isMountedRef.current) {
+          setNavigationWarning(NAVIGATION_WARNING_MESSAGE);
+        }
+
+        if (!tabIdRef.current || isTerminalSessionRef.current || liveSession?.supersededByNewTab) {
+          return;
+        }
+
+        void fetch(`/api/submissions/${submissionId}/session`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-session-tab-id': tabIdRef.current,
+          },
+          body: JSON.stringify({
+            action: 'navigation_attempt',
+            tabId: tabIdRef.current,
+            trigger,
+            incidentId,
+          }),
+        }).catch(() => {
+          // Non-blocking audit log; active exam session remains unaffected
+        });
+      },
+    });
+  }, [submissionId, isNavGuardActive, liveSession?.supersededByNewTab]);
 
   // Current Question helper
   const currentQuestion: SanitizedQuestion | undefined = session?.questions[currentIndex];
@@ -197,11 +795,15 @@ export default function TakeExamPage({
     try {
       const res = await fetch(`/api/submissions/${submissionId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-session-tab-id': tabIdRef.current,
+        },
         body: JSON.stringify({
           questionId,
           value: val,
           markedForReview: isMarked,
+          tabId: tabIdRef.current,
         }),
       });
 
@@ -209,6 +811,14 @@ export default function TakeExamPage({
         setSaveStatus('saved');
       } else {
         setSaveStatus('error');
+        const errData = await res.json().catch(() => null);
+        if (errData?.error) {
+          setErrorMsg(errData.error);
+        }
+        // Immediately resync session state if blocked by pause, suspend, disqualify, or duplicate tab
+        if (res.status === 409 || res.status === 403) {
+          void refreshLiveSessionState('heartbeat');
+        }
       }
     } catch {
       setSaveStatus('error');
@@ -226,7 +836,7 @@ export default function TakeExamPage({
     );
   };
 
-  // 3. Save Answer Handler (Immediate Functional State + Optional Debounce to Server)
+  // 3. Save Answer Handler (Respects pause, suspend, disqualify, and tab lock before saving)
   const saveAnswer = async (
     questionId: string,
     val: any,
@@ -234,6 +844,9 @@ export default function TakeExamPage({
     options: { debounceMs?: number } = {}
   ) => {
     if (!submissionId) return;
+    if (liveSession && !liveSession.canEditAnswers) {
+      return;
+    }
 
     setAnswers((prev) => ({ ...prev, [questionId]: val }));
     const isMarked = isReview !== undefined ? isReview : reviews[questionId] || false;
@@ -307,7 +920,7 @@ export default function TakeExamPage({
 
   // Final submission
   const submitFinalExam = async () => {
-    if (!submissionId) return;
+    if (!submissionId || isSubmitting || isTerminalSessionRef.current) return;
     setIsSubmitting(true);
     setErrorMsg(null);
 
@@ -315,22 +928,81 @@ export default function TakeExamPage({
       await flushPendingSaves();
       const res = await fetch(`/api/submissions/${submissionId}`, {
         method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-session-tab-id': tabIdRef.current,
+        },
+        body: JSON.stringify({ tabId: tabIdRef.current }),
       });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Failed to submit examination.');
       }
-      setIsSubmitted(true);
-      setSubmissionReceipt(data.submission || submission);
-      setShowConfirmModal(false);
+
+      // Only exit fullscreen and tear down navigation guards AFTER server accepts submission
+      await completeTerminalCleanup();
+      if (isMountedRef.current) {
+        setSubmissionReceipt(data.submission || submission);
+        setShowConfirmModal(false);
+        setIsSubmitting(false);
+        setIsSubmitted(true);
+      }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Error submitting examination.');
-      setIsSubmitting(false);
-      setShowConfirmModal(false);
+      if (isMountedRef.current) {
+        setErrorMsg(err.message || 'Error submitting examination.');
+        setIsSubmitting(false);
+        setShowConfirmModal(false);
+      }
     }
   };
 
+  if (liveSession?.sessionStatus === 'disqualified') {
+    return (
+      <div className="min-h-screen bg-[#FAFAFA] flex flex-col justify-center items-center p-4 sm:p-6">
+        <header className="w-full max-w-xl flex items-center justify-between pb-6">
+          <CodeImpactLogo size="md" />
+          <span className="text-xs font-semibold uppercase tracking-wider text-red-700 bg-red-50 px-2.5 py-1 rounded-full border border-red-200">
+            Attempt Disqualified
+          </span>
+        </header>
+        <Card className="max-w-xl w-full border-red-200 shadow-md bg-white overflow-hidden">
+          <CardHeader className="bg-gradient-to-r from-red-800 to-rose-900 text-white p-6 text-center">
+            <div className="w-12 h-12 bg-white/10 rounded-full flex items-center justify-center mx-auto mb-3">
+              <Ban className="w-7 h-7 text-red-200" />
+            </div>
+            <CardTitle className="text-xl font-extrabold text-white">Examination Attempt Disqualified</CardTitle>
+            <CardDescription className="text-red-100 text-xs mt-1">
+              Your session was terminated by the examination administrator.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-6 space-y-4 text-xs text-gray-700">
+            <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-900">
+              <strong className="block text-red-950 mb-1">Administrative Reason:</strong>
+              <span>{liveSession.disqualifiedReason || 'Attempt terminated for rule violation.'}</span>
+            </div>
+            <p className="text-gray-500">
+              Reference: <strong className="font-mono text-gray-800">{submission?.studentReference || 'Assigned Reference'}</strong>. Contact your instructor for clarification.
+            </p>
+            <Link href="/" className="block pt-2" onClick={() => void exitBrowserFullscreenSafely()}>
+              <Button variant="outline" className="w-full gap-2 text-sm">
+                <Home className="w-4 h-4" /> Return to Home
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   if (isSubmitted && submissionReceipt) {
+    const submissionOutcomeLabel =
+      submissionReceipt.sessionStatus === 'force_submitted'
+        ? 'Force-Submitted by Instructor'
+        : submissionReceipt.sessionStatus === 'expired'
+          ? 'Time Expired — Auto-Submitted'
+          : submissionReceipt.autoSubmittedReason === 'violation_policy'
+            ? 'Auto-Submitted (Focus Policy)'
+            : 'Submission Confirmed';
     const isPending = Boolean(
       submissionReceipt.isPendingReview ||
       submissionReceipt.evaluationStatus === 'needs_manual_review' ||
@@ -344,7 +1016,7 @@ export default function TakeExamPage({
         <header className="w-full max-w-xl flex items-center justify-between pb-6">
           <CodeImpactLogo size="md" />
           <span className="text-xs font-semibold uppercase tracking-wider text-green-700 bg-green-50 px-2.5 py-1 rounded-full border border-green-200">
-            Submission Confirmed
+            {submissionOutcomeLabel}
           </span>
         </header>
 
@@ -354,10 +1026,16 @@ export default function TakeExamPage({
               <CheckCircle2 className="w-7 h-7 text-emerald-300" />
             </div>
             <CardTitle className="text-2xl font-extrabold text-white">
-              Examination Submitted Successfully
+              {submissionReceipt.sessionStatus === 'force_submitted'
+                ? 'Examination Finalized by Instructor'
+                : submissionReceipt.sessionStatus === 'expired'
+                  ? 'Examination Time Elapsed'
+                  : 'Examination Submitted Successfully'}
             </CardTitle>
             <CardDescription className="text-emerald-100 text-xs mt-1">
-              Your examination answers have been securely recorded by the server.
+              {submissionReceipt.forceSubmittedReason
+                ? `Saved answers finalized by instructor (${submissionReceipt.forceSubmittedReason}).`
+                : 'Your examination answers have been securely recorded by the server.'}
             </CardDescription>
           </CardHeader>
 
@@ -427,12 +1105,12 @@ export default function TakeExamPage({
             )}
 
             <div className="space-y-2.5 pt-2">
-              <Link href="/check-result" className="block w-full">
+              <Link href="/check-result" className="block w-full" onClick={() => void exitBrowserFullscreenSafely()}>
                 <Button className="w-full gap-2 text-sm font-semibold bg-[#FF5800] hover:bg-[#e04d00] text-white shadow-xs">
                   Go to Result Portal <ArrowRight className="w-4 h-4" />
                 </Button>
               </Link>
-              <Link href="/" className="block w-full">
+              <Link href="/" className="block w-full" onClick={() => void exitBrowserFullscreenSafely()}>
                 <Button variant="outline" className="w-full gap-2 text-sm">
                   <Home className="w-4 h-4" /> Return to Home
                 </Button>
@@ -445,6 +1123,27 @@ export default function TakeExamPage({
   }
 
   if (!session || !currentQuestion) {
+    if (errorMsg) {
+      return (
+        <div className="min-h-screen flex items-center justify-center p-6 bg-[#FAFAFA]">
+          <Card className="max-w-md w-full p-6 text-center space-y-4">
+            <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
+            <h2 className="text-lg font-bold text-gray-900">Unable to Open Examination Session</h2>
+            <p className="text-sm text-gray-600">{errorMsg}</p>
+            <div className="flex justify-center gap-3 pt-2">
+              <Link href={`/exam/${id}`}>
+                <Button size="sm" className="bg-[#FF5800] hover:bg-[#e04d00] text-white">
+                  Return to Exam Entry
+                </Button>
+              </Link>
+              <Link href="/">
+                <Button variant="outline" size="sm">Home</Button>
+              </Link>
+            </div>
+          </Card>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen flex items-center justify-center p-6 text-gray-500 text-sm">
         Loading examination...
@@ -474,24 +1173,46 @@ export default function TakeExamPage({
 
           {/* Center: Countdown Timer */}
           <div
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg font-mono text-sm font-bold border transition-colors ${
-              secondsRemaining < 300
-                ? 'bg-red-50 text-red-600 border-red-200 animate-pulse'
-                : 'bg-gray-50 text-gray-800 border-gray-200'
-            }`}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg font-mono text-sm font-bold border transition-colors ${secondsRemaining < 300
+              ? 'bg-red-50 text-red-600 border-red-200 animate-pulse'
+              : 'bg-gray-50 text-gray-800 border-gray-200'
+              }`}
           >
             <Clock className={`w-4 h-4 ${secondsRemaining < 300 ? 'text-red-500' : 'text-[#005075]'}`} />
             <span>{formatTimeRemaining(secondsRemaining)}</span>
           </div>
 
-          {/* Right Action */}
-          <div className="flex items-center gap-3">
-            <span className="hidden sm:inline-block text-xs text-gray-400">
-              {saveStatus === 'saving' ? 'Saving...' : 'Auto-saved'}
+          {/* Right Action & Live Status Indicators */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            {liveSession?.focusMode?.enabled && liveSession.focusMode.requireFullscreen && (
+              <button
+                type="button"
+                onClick={() => void requestBrowserFullscreen()}
+                title={isFullscreen ? 'Fullscreen Focus Active' : 'Click to enter Fullscreen Focus Mode'}
+                className={`hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border transition-colors ${isFullscreen
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                  }`}
+              >
+                {isFullscreen ? <Maximize2 className="w-3 h-3" /> : <Minimize2 className="w-3 h-3" />}
+                {isFullscreen ? 'Fullscreen Active' : 'Re-enter Fullscreen'}
+              </button>
+            )}
+
+            <span
+              className={`hidden sm:inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-full border ${isOnline
+                ? 'bg-slate-50 text-slate-600 border-slate-200'
+                : 'bg-amber-50 text-amber-800 border-amber-300'
+                }`}
+            >
+              {isOnline ? <Wifi className="w-3 h-3 text-emerald-600" /> : <WifiOff className="w-3 h-3 text-amber-600" />}
+              {saveStatus === 'saving' ? 'Saving...' : isOnline ? 'Synced' : 'Offline'}
             </span>
+
             <Button
               size="sm"
               variant="destructive"
+              disabled={Boolean(liveSession && !liveSession.canSubmit)}
               className="gap-1.5 font-semibold text-xs"
               onClick={() => setShowConfirmModal(true)}
             >
@@ -500,6 +1221,198 @@ export default function TakeExamPage({
           </div>
         </div>
       </header>
+
+      {/* Non-blocking Network / Navigation / Fullscreen / Focus Violation Banners */}
+      {!isOnline && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-xs text-amber-950">
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 font-medium">
+              <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                Network disconnection detected. Previously saved answers remain intact, and your session will automatically reconnect when connectivity returns.
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {navigationWarning && (
+        <div
+          role="alert"
+          data-testid="exam-navigation-warning"
+          className="bg-amber-50 border-b border-amber-300 px-4 py-2.5 text-xs text-amber-950"
+        >
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>{navigationWarning}</span>
+            </div>
+            <button
+              type="button"
+              className="text-[11px] underline opacity-80 hover:opacity-100"
+              onClick={() => setNavigationWarning(null)}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {errorMsg && !showConfirmModal && (
+        <div
+          role="alert"
+          data-testid="exam-submission-error"
+          className="bg-red-50 border-b border-red-200 px-4 py-2.5 text-xs text-red-900"
+        >
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+            <button
+              type="button"
+              className="text-[11px] underline opacity-80 hover:opacity-100"
+              onClick={() => setErrorMsg(null)}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {violationBanner && (
+        <div
+          className={`border-b px-4 py-2.5 text-xs ${violationBanner.severity === 'flagged'
+            ? 'bg-red-50 border-red-200 text-red-900'
+            : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+        >
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+              <span>{violationBanner.message}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {liveSession?.focusMode?.requireFullscreen && !isFullscreen && (
+                <Button size="sm" variant="outline" className="h-7 text-xs bg-white" onClick={() => void requestBrowserFullscreen()}>
+                  Re-enter Fullscreen
+                </Button>
+              )}
+              <button
+                type="button"
+                className="text-[11px] underline opacity-80 hover:opacity-100"
+                onClick={() => setViolationBanner(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Blocking Overlays: Paused / Suspended / Duplicate Tab / Fullscreen Gate */}
+      {(liveSession?.examPaused || liveSession?.sessionStatus === 'paused') && (
+        <div className="fixed inset-0 z-40 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <Card className="max-w-md w-full bg-white shadow-2xl border-amber-200">
+            <CardContent className="p-6 text-center space-y-4">
+              <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+                <PauseCircle className="w-7 h-7" />
+              </div>
+              <h2 className="text-lg font-bold text-gray-900">Examination Paused by Instructor</h2>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                All student inputs are temporarily paused and your saved answers are preserved. Your countdown timer is frozen according to examination policy until resumed.
+              </p>
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => void refreshLiveSessionState('heartbeat')}>
+                <RefreshCw className="w-3.5 h-3.5" /> Check for Resume
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {liveSession?.sessionStatus === 'suspended' && (
+        <div className="fixed inset-0 z-40 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <Card className="max-w-md w-full bg-white shadow-2xl border-red-200">
+            <CardContent className="p-6 text-center space-y-4">
+              <div className="w-12 h-12 rounded-full bg-red-100 text-red-700 flex items-center justify-center mx-auto">
+                <Ban className="w-7 h-7" />
+              </div>
+              <h2 className="text-lg font-bold text-gray-900">Session Temporarily Suspended</h2>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                {liveSession.suspensionReason || 'Your session has been paused individually by the instructor. Your saved work remains safe.'}
+              </p>
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => void refreshLiveSessionState('heartbeat')}>
+                <RefreshCw className="w-3.5 h-3.5" /> Check Authorization Status
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {liveSession?.supersededByNewTab && !liveSession.examPaused && liveSession.sessionStatus !== 'suspended' && (
+        <div className="fixed inset-0 z-40 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <Card className="max-w-md w-full bg-white shadow-2xl border-blue-200">
+            <CardContent className="p-6 text-center space-y-4">
+              <div className="w-12 h-12 rounded-full bg-blue-100 text-[#005075] flex items-center justify-center mx-auto">
+                <ShieldCheck className="w-7 h-7" />
+              </div>
+              <h2 className="text-lg font-bold text-gray-900">Session Active in Another Tab</h2>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                This examination attempt was opened in a newer browser tab. To prevent conflicting edits, controls in this tab are locked without penalty.
+              </p>
+              <Button
+                size="sm"
+                className="bg-[#005075] hover:bg-[#003d59] text-white"
+                onClick={() => void refreshLiveSessionState('claim_tab')}
+              >
+                Continue Examination in This Tab
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {requiresFullscreenEntry &&
+        !liveSession?.examPaused &&
+        liveSession?.sessionStatus !== 'paused' &&
+        liveSession?.sessionStatus !== 'suspended' &&
+        !liveSession?.supersededByNewTab && (
+          <div className="fixed inset-0 z-40 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
+            <Card className="max-w-md w-full bg-white shadow-2xl border-slate-200">
+              <CardContent className="p-6 text-center space-y-4">
+                <div className="w-12 h-12 rounded-full bg-orange-100 text-[#FF5800] flex items-center justify-center mx-auto">
+                  <Maximize2 className="w-6 h-6" />
+                </div>
+                <h2 className="text-lg font-bold text-[#05192F]">Enter Fullscreen Focus Mode</h2>
+                <p className="text-xs text-gray-600 leading-relaxed">
+                  This examination requires Fullscreen Focus Mode. Fullscreen exits and tab switches are recorded, while your saved answers stay synced with the server.
+                </p>
+                {fullscreenError && (
+                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 p-2.5 rounded-lg">
+                    Fullscreen blocked by browser ({fullscreenError}). You can retry fullscreen or continue while tab-switch monitoring remains active.
+                  </p>
+                )}
+                <Button
+                  size="lg"
+                  className="w-full bg-[#FF5800] hover:bg-[#e04d00] text-white gap-2"
+                  onClick={() => void requestBrowserFullscreen()}
+                >
+                  <Maximize2 className="w-4 h-4" /> Enter Fullscreen &amp; Continue
+                </Button>
+                {fullscreenError && liveSession?.focusMode?.allowReentry !== false && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="w-full text-xs text-slate-700"
+                    onClick={() => void continueWithoutFullscreen()}
+                  >
+                    Continue Without Fullscreen (Focus Monitoring Active)
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        )}
 
       {/* Main Examination Workspace */}
       <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 py-6 flex flex-col lg:flex-row gap-6">
@@ -544,11 +1457,10 @@ export default function TakeExamPage({
                     return (
                       <div
                         key={sec.id}
-                        className={`p-2.5 rounded-xl border transition-colors ${
-                          isCurrentSection
-                            ? 'border-[#005075]/40 bg-[#005075]/5'
-                            : 'border-gray-100 bg-gray-50/50'
-                        }`}
+                        className={`p-2.5 rounded-xl border transition-colors ${isCurrentSection
+                          ? 'border-[#005075]/40 bg-[#005075]/5'
+                          : 'border-gray-100 bg-gray-50/50'
+                          }`}
                       >
                         <div className="flex items-center justify-between text-[11px] font-bold text-gray-700 pb-2">
                           <span className="truncate max-w-[130px]" title={sec.title}>
@@ -700,11 +1612,10 @@ export default function TakeExamPage({
                 </span>
                 <button
                   onClick={() => toggleReview(currentQuestion.id)}
-                  className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded border transition-colors ${
-                    reviews[currentQuestion.id]
-                      ? 'bg-amber-100 text-amber-800 border-amber-300 font-bold'
-                      : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                  }`}
+                  className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded border transition-colors ${reviews[currentQuestion.id]
+                    ? 'bg-amber-100 text-amber-800 border-amber-300 font-bold'
+                    : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                    }`}
                 >
                   <Bookmark className="w-3.5 h-3.5" />
                   {reviews[currentQuestion.id] ? 'Marked for Review' : 'Mark for Review'}
@@ -730,16 +1641,14 @@ export default function TakeExamPage({
                       <label
                         key={opt.id}
                         onClick={() => saveAnswer(currentQuestion.id, opt.id)}
-                        className={`flex items-start gap-3.5 p-4 rounded-xl border cursor-pointer select-none transition-all ${
-                          isSelected
-                            ? 'border-blue-600 bg-blue-50/50 shadow-sm'
-                            : 'border-gray-200 bg-white hover:border-gray-300'
-                        }`}
+                        className={`flex items-start gap-3.5 p-4 rounded-xl border cursor-pointer select-none transition-all ${isSelected
+                          ? 'border-blue-600 bg-blue-50/50 shadow-sm'
+                          : 'border-gray-200 bg-white hover:border-gray-300'
+                          }`}
                       >
                         <div
-                          className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
-                            isSelected ? 'border-blue-600 bg-blue-600' : 'border-gray-300 bg-white'
-                          }`}
+                          className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${isSelected ? 'border-blue-600 bg-blue-600' : 'border-gray-300 bg-white'
+                            }`}
                         >
                           {isSelected && <span className="w-2 h-2 rounded-full bg-white" />}
                         </div>
@@ -769,18 +1678,16 @@ export default function TakeExamPage({
                       <label
                         key={opt.id}
                         onClick={() => toggleMultiSelectOption(currentQuestion.id, opt.id)}
-                        className={`flex items-start gap-3.5 p-4 rounded-xl border cursor-pointer select-none transition-all ${
-                          isSelected
-                            ? 'border-blue-600 bg-blue-50/50 shadow-sm'
-                            : 'border-gray-200 bg-white hover:border-gray-300'
-                        }`}
+                        className={`flex items-start gap-3.5 p-4 rounded-xl border cursor-pointer select-none transition-all ${isSelected
+                          ? 'border-blue-600 bg-blue-50/50 shadow-sm'
+                          : 'border-gray-200 bg-white hover:border-gray-300'
+                          }`}
                       >
                         <div
-                          className={`w-5 h-5 rounded border flex items-center justify-center shrink-0 mt-0.5 ${
-                            isSelected
-                              ? 'border-blue-600 bg-blue-600 text-white'
-                              : 'border-gray-300 bg-white'
-                          }`}
+                          className={`w-5 h-5 rounded border flex items-center justify-center shrink-0 mt-0.5 ${isSelected
+                            ? 'border-blue-600 bg-blue-600 text-white'
+                            : 'border-gray-300 bg-white'
+                            }`}
                         >
                           {isSelected && <span className="text-xs font-bold">✓</span>}
                         </div>
@@ -805,16 +1712,14 @@ export default function TakeExamPage({
                           <label
                             key={opt.id}
                             onClick={() => saveAnswer(currentQuestion.id, opt.id)}
-                            className={`flex items-start gap-3.5 p-4 rounded-xl border cursor-pointer select-none transition-all ${
-                              isSelected
-                                ? 'border-blue-600 bg-blue-50/50 shadow-sm'
-                                : 'border-gray-200 bg-white hover:border-gray-300'
-                            }`}
+                            className={`flex items-start gap-3.5 p-4 rounded-xl border cursor-pointer select-none transition-all ${isSelected
+                              ? 'border-blue-600 bg-blue-50/50 shadow-sm'
+                              : 'border-gray-200 bg-white hover:border-gray-300'
+                              }`}
                           >
                             <div
-                              className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
-                                isSelected ? 'border-blue-600 bg-blue-600' : 'border-gray-300 bg-white'
-                              }`}
+                              className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${isSelected ? 'border-blue-600 bg-blue-600' : 'border-gray-300 bg-white'
+                                }`}
                             >
                               {isSelected && <span className="w-2 h-2 rounded-full bg-white" />}
                             </div>
@@ -976,22 +1881,20 @@ export default function TakeExamPage({
                       <button
                         type="button"
                         onClick={() => setPracticalTab('html')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                          practicalTab === 'html'
-                            ? 'bg-[#05192F] text-white'
-                            : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                        }`}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${practicalTab === 'html'
+                          ? 'bg-[#05192F] text-white'
+                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                          }`}
                       >
                         HTML
                       </button>
                       <button
                         type="button"
                         onClick={() => setPracticalTab('css')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                          practicalTab === 'css'
-                            ? 'bg-[#05192F] text-white'
-                            : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                        }`}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${practicalTab === 'css'
+                          ? 'bg-[#05192F] text-white'
+                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                          }`}
                       >
                         CSS
                       </button>

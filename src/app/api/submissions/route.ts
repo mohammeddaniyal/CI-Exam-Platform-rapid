@@ -1,6 +1,17 @@
 import { NextResponse } from 'next/server';
-import { ExamRepository } from '@/lib/data/exam-repository';
+import { ExamRepository, ExamRepositoryError } from '@/lib/data/exam-repository';
 import { requireInstructorApi } from '@/lib/security/instructor-auth';
+import { extractCookieValue } from '@/lib/security/tokens';
+import { toSafeClientErrorMessage } from '@/lib/security/config-validation';
+import {
+  STUDENT_ATTEMPT_COOKIE_NAME,
+  computeAttemptCookieMaxAgeSeconds,
+  createAttemptCookieValue,
+  getAttemptCookieOptions,
+  omitServerSubmissionSecrets,
+  parseAttemptCookieValue,
+  verifyAttemptSecretForSubmission,
+} from '@/lib/security/student-attempt-auth';
 
 export async function GET(request: Request) {
   const authError = await requireInstructorApi(request);
@@ -8,20 +19,24 @@ export async function GET(request: Request) {
 
   try {
     const { searchParams } = new URL(request.url);
-    const examId = searchParams.get('examId');
-    const submissions = examId
-      ? ExamRepository.listSubmissionsForExam(examId)
-      : ExamRepository.listAllSubmissions();
-    const sanitized = submissions.map(({ accessCodeHash, accessCodeSalt, ...sub }) => sub);
-    return NextResponse.json({ submissions: sanitized });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    const examId = searchParams.get('examId') || undefined;
+    const submissions = await ExamRepository.listSubmissionSummaries(examId);
+    return NextResponse.json({ submissions });
+  } catch (error: unknown) {
+    return NextResponse.json(
+      { error: toSafeClientErrorMessage(error, 'Failed to load submissions') },
+      { status: 500 }
+    );
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
+    }
+
     const { examId, studentName, studentEmail, clientAttemptKey } = body;
 
     if (!examId || typeof examId !== 'string') {
@@ -38,21 +53,37 @@ export async function POST(request: Request) {
       );
     }
 
-    // Sanitize email if provided
-    const email = typeof studentEmail === 'string' && studentEmail.trim().length > 0
-      ? studentEmail.trim().toLowerCase()
-      : undefined;
+    const email =
+      typeof studentEmail === 'string' && studentEmail.trim().length > 0
+        ? studentEmail.trim().toLowerCase()
+        : undefined;
 
-    const result = ExamRepository.startSubmission(examId, {
+    // Check if the caller already holds a valid attempt cookie for an existing retry
+    let authorizedAttemptSubmissionId: string | undefined;
+    const rawCookie = extractCookieValue(
+      request.headers.get('cookie'),
+      STUDENT_ATTEMPT_COOKIE_NAME
+    );
+    const parsedCookie = parseAttemptCookieValue(rawCookie);
+    if (parsedCookie) {
+      const existingSub = await ExamRepository.getSubmission(parsedCookie.submissionId);
+      if (existingSub && verifyAttemptSecretForSubmission(rawCookie, existingSub)) {
+        authorizedAttemptSubmissionId = existingSub.id;
+      }
+    }
+
+    const result = await ExamRepository.startSubmission(examId, {
       studentName: studentName.trim(),
       studentEmail: email,
-      clientAttemptKey: typeof clientAttemptKey === 'string' ? clientAttemptKey.trim() : undefined,
+      clientAttemptKey:
+        typeof clientAttemptKey === 'string' && clientAttemptKey.trim().length > 0
+          ? clientAttemptKey.trim()
+          : undefined,
+      authorizedAttemptSubmissionId,
     });
 
-    // Never expose accessCodeHash or salt in API responses
-    const { accessCodeHash, accessCodeSalt, ...safeSubmission } = result;
-
-    return NextResponse.json(
+    const safeSubmission = omitServerSubmissionSecrets(result);
+    const response = NextResponse.json(
       {
         submission: safeSubmission,
         studentReference: result.studentReference,
@@ -61,10 +92,31 @@ export async function POST(request: Request) {
       },
       { status: 201 }
     );
-  } catch (error: any) {
+
+    if (result.attemptSecret) {
+      const exam = await ExamRepository.getExam(examId);
+      const maxAge = computeAttemptCookieMaxAgeSeconds(exam?.durationMinutes);
+      response.cookies.set(
+        STUDENT_ATTEMPT_COOKIE_NAME,
+        createAttemptCookieValue(result.id, result.attemptSecret),
+        getAttemptCookieOptions(maxAge)
+      );
+    }
+
+    return response;
+  } catch (error: unknown) {
+    const status = error instanceof ExamRepositoryError ? error.status : 400;
     return NextResponse.json(
-      { error: error.message || 'Failed to start submission' },
-      { status: 400 }
+      {
+        error: toSafeClientErrorMessage(error, 'Failed to start submission', [
+          /Examination/i,
+          /Student/i,
+          /unique/i,
+          /unavailable/i,
+          /active examination session/i,
+        ]),
+      },
+      { status }
     );
   }
 }
