@@ -303,42 +303,90 @@ describe('Deterministic Evaluation Engine', () => {
   describe('Practical challenge evaluation', () => {
     const q = SAMPLE_QUESTIONS.find(item => item.id === 'CSS-D12-S02-001')!; // 5 marks, 3 criteria
 
-    it('evaluates criteria checklist marks accurately', () => {
+    it('evaluates criteria checklist marks accurately when explicit PracticalGradeRecord is supplied', () => {
       const criteriaAward = {
         'crit-1': 2, // display: grid
         'crit-2': 2, // 1fr 1fr 1fr
         'crit-3': 1  // gap: 16px
       };
-      const res = evaluateAnswer(q, {
-        questionId: q.id,
-        value: {
-          code: '.gallery { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }',
-          criteria: criteriaAward
-        } as any
-      });
+      const res = evaluateAnswer(
+        q,
+        {
+          questionId: q.id,
+          value: {
+            html: '<div class="gallery"></div>',
+            css: '.gallery { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }',
+          }
+        },
+        {
+          questionId: q.id,
+          criteriaMarks: criteriaAward,
+          marksAwarded: 5,
+          maxMarks: q.marks,
+          feedback: 'Clean grid layout.',
+          gradedAt: '2026-12-03T10:00:00.000Z',
+        }
+      );
 
       expect(res.marksAwarded).toBe(5);
       expect(res.isCorrect).toBe(true);
+      expect(res.isPendingReview).toBe(false);
       expect(res.criterionResults?.length).toBe(3);
     });
 
-    it('handles partial criteria achievement', () => {
+    it('handles partial criteria achievement when instructor supplies partial PracticalGradeRecord', () => {
       const criteriaAward = {
         'crit-1': 2,
         'crit-2': 0,
         'crit-3': 1
       };
-      const res = evaluateAnswer(q, {
-        questionId: q.id,
-        value: {
-          code: '.gallery { display: grid; gap: 16px; }',
-          criteria: criteriaAward
-        } as any
-      });
+      const res = evaluateAnswer(
+        q,
+        {
+          questionId: q.id,
+          value: {
+            html: '<div class="gallery"></div>',
+            css: '.gallery { display: grid; gap: 16px; }',
+          }
+        },
+        {
+          questionId: q.id,
+          criteriaMarks: criteriaAward,
+          marksAwarded: 3,
+          maxMarks: q.marks,
+          gradedAt: '2026-12-03T10:00:00.000Z',
+        }
+      );
 
       expect(res.marksAwarded).toBe(3);
       expect(res.isCorrect).toBe(false);
       expect(res.isPartiallyCorrect).toBe(true);
+      expect(res.isPendingReview).toBe(false);
+    });
+
+    it('ignores forged criteria embedded in student answer payloads (SEC-01)', () => {
+      const withHtml = evaluateAnswer(q, {
+        questionId: q.id,
+        value: {
+          html: '<div class="gallery"></div>',
+          css: '',
+          criteria: { 'crit-1': 2, 'crit-2': 2, 'crit-3': 1 },
+        } as any,
+      });
+
+      expect(withHtml.marksAwarded).toBe(0);
+      expect(withHtml.manualMarksAwarded).toBe(0);
+      expect(withHtml.isPendingReview).toBe(true);
+      expect(withHtml.studentAnswer).toEqual({ html: '<div class="gallery"></div>', css: '' });
+
+      const criteriaOnly = evaluateAnswer(q, {
+        questionId: q.id,
+        value: { criteria: { 'crit-1': 2, 'crit-2': 2, 'crit-3': 1 } } as any,
+      });
+
+      expect(criteriaOnly.marksAwarded).toBe(0);
+      expect(criteriaOnly.isPendingReview).toBe(true);
+      expect(criteriaOnly.studentAnswer).toBeNull();
     });
   });
 

@@ -8,26 +8,38 @@ import {
 } from '../../types/question';
 import { PracticalGradeRecord, ExamSection } from '../../types/exam';
 
-function isPracticalValueEmpty(value: StudentAnswer['value']): boolean {
+function sanitizePracticalDisplayValue(value: StudentAnswer['value']): { html: string; css: string } {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false;
+    return { html: '', css: '' };
   }
-  if (!('html' in value || 'css' in value)) {
-    return Object.keys(value).length === 0;
-  }
-  const html = String((value as { html?: string }).html || '').trim();
-  const css = String((value as { css?: string }).css || '').trim();
-  return !html && !css;
+  const html = typeof (value as { html?: unknown }).html === 'string'
+    ? (value as { html: string }).html
+    : '';
+  const css = typeof (value as { css?: unknown }).css === 'string'
+    ? (value as { css: string }).css
+    : '';
+  return { html, css };
 }
 
-function isStudentAnswerEmpty(answer?: StudentAnswer): boolean {
+function isPracticalValueEmpty(value: StudentAnswer['value']): boolean {
+  const { html, css } = sanitizePracticalDisplayValue(value);
+  return !html.trim() && !css.trim();
+}
+
+function isStudentAnswerEmpty(answer?: StudentAnswer, questionType?: Question['type']): boolean {
   if (!answer || answer.value === undefined || answer.value === null || answer.value === '') {
     return true;
   }
   if (Array.isArray(answer.value)) {
     return answer.value.length === 0;
   }
-  return isPracticalValueEmpty(answer.value);
+  if (questionType === 'practical') {
+    return isPracticalValueEmpty(answer.value);
+  }
+  if (typeof answer.value === 'object') {
+    return Object.keys(answer.value).length === 0;
+  }
+  return false;
 }
 
 function scorePracticalCriteria(
@@ -80,7 +92,13 @@ export function evaluateAnswer(
   const gradingType: 'auto' | 'manual' = isPractical ? 'manual' : 'auto';
 
   // Handle unanswered / empty submissions cleanly while preserving manual review gate for practicals
-  if (!answer || answer.value === undefined || answer.value === null || answer.value === '' || isPracticalValueEmpty(answer.value)) {
+  if (
+    !answer ||
+    answer.value === undefined ||
+    answer.value === null ||
+    answer.value === '' ||
+    isStudentAnswerEmpty(answer, question.type)
+  ) {
     if (!isPractical) {
       return {
         questionId: question.id,
@@ -415,13 +433,10 @@ export function evaluateAnswer(
     }
 
     case 'practical': {
-      // Practical questions must NOT receive fabricated automatic marks.
-      // Support both explicit practicalGrade object and criteria passed in answer harness
-      const effectiveGrade = practicalGrade || (
-        typeof answer.value === 'object' && answer.value !== null && (answer.value as any).criteria
-          ? { criteriaMarks: (answer.value as any).criteria }
-          : undefined
-      );
+      // Practical challenges are strictly instructor-evaluated via explicit PracticalGradeRecord.
+      // Never derive marks or review completion from student answer payload fields.
+      const effectiveGrade = practicalGrade;
+      const sanitizedStudentValue = sanitizePracticalDisplayValue(answer.value);
       const criteriaList = question.practicalCriteria || [];
 
       if (effectiveGrade) {
@@ -447,10 +462,10 @@ export function evaluateAnswer(
           isCorrect,
           isPartiallyCorrect,
           isPendingReview: false,
-          studentAnswer: answer.value,
+          studentAnswer: sanitizedStudentValue,
           correctAnswer: 'Evaluated against practical rubric criteria by instructor.',
           explanation: question.explanation,
-          instructorFeedback: 'feedback' in effectiveGrade ? (effectiveGrade as any).feedback : undefined,
+          instructorFeedback: effectiveGrade.feedback,
           criterionResults,
           evaluationNotes: `Manually evaluated: ${totalAwarded} of ${marksAvailable} marks awarded.`
         };
@@ -478,7 +493,7 @@ export function evaluateAnswer(
         isCorrect: false,
         isPartiallyCorrect: false,
         isPendingReview: true,
-        studentAnswer: answer.value,
+        studentAnswer: sanitizedStudentValue,
         correctAnswer: 'Pending instructor evaluation against practical rubric criteria.',
         explanation: question.explanation,
         criterionResults,
@@ -567,7 +582,7 @@ export function evaluateSubmission(
     autoMarksObtained += result.autoMarksAwarded;
     manualMarksObtained += result.manualMarksAwarded;
 
-    const isAnswerEmpty = isStudentAnswerEmpty(a);
+    const isAnswerEmpty = isStudentAnswerEmpty(a, q.type);
 
     if (q.type === 'practical') {
       pracTotal++;
@@ -649,7 +664,7 @@ export function evaluateSubmission(
 
   const evaluationStatus = isPendingReview
     ? 'needs_manual_review'
-    : manualMarksObtained > 0
+    : pracTotal > 0 || manualMarksObtained > 0
     ? 'finalized'
     : 'auto_graded';
 
@@ -715,7 +730,7 @@ export function evaluateSubmission(
           }
 
           const a = answerMap.get(qId);
-          const isAnswerEmpty = isStudentAnswerEmpty(a);
+          const isAnswerEmpty = isStudentAnswerEmpty(a, qr.type);
 
           if (qr.isPendingReview) {
             pending++;

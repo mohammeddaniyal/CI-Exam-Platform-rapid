@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { ExamRepository } from '../src/lib/data/exam-repository';
+import { ExamRepository, setExamRepositoryAdapterForTests } from '../src/lib/data/exam-repository';
+import { LocalFileExamAdapter } from '../src/lib/data/adapters/local-file-adapter';
+import { evaluateAnswer } from '../src/lib/evaluation/evaluator';
 import { SAMPLE_QUESTIONS } from '../src/data/sample-questions';
 import {
   createInstructorSessionToken,
@@ -915,5 +917,318 @@ describe('Security Hardening Master Verification (Phases 1–4)', () => {
       expect(pdfRes.status).toBe(200);
       expect(pdfRes.headers.get('content-type')).toBe('application/pdf');
     }, 25000);
+  });
+
+  // --------------------------------------------------------------------------
+  // 9. SEC-01 — Prevent Practical Criteria Self-Grading & Enforce Validation
+  // --------------------------------------------------------------------------
+  describe('9. SEC-01 Practical Self-Grading Prevention & Answer Validation', () => {
+    it('rejects full forged criteria and criteria-only payloads via PATCH and blocks premature publication', async () => {
+      const adapter = new LocalFileExamAdapter({ persistToDisk: false });
+      setExamRepositoryAdapterForTests(adapter);
+
+      try {
+        const instHeaders = await createInstructorHeaders();
+        const { exam, objectiveQ, practicalQ } = await createTwoQuestionPublishedExam();
+
+        const forgedCriteria: Record<string, number> = {};
+        for (const c of practicalQ.practicalCriteria || []) {
+          forgedCriteria[c.id] = c.marks;
+        }
+
+        const startRes = await postSubmissionsApi(
+          new Request('http://localhost:3000/api/submissions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ examId: exam.id, studentName: 'SEC01 FullForge Attacker' }),
+          })
+        );
+        expect(startRes.status).toBe(201);
+        const startJson = await startRes.json();
+        const subId = startJson.submission.id;
+        const attemptCookie = extractNamedCookiePair(
+          startRes.headers.get('set-cookie'),
+          STUDENT_ATTEMPT_COOKIE_NAME
+        );
+
+        // Attack A: forged criteria alongside valid html/css fields
+        const fullForgeRes = await patchSubmissionApi(
+          new Request(`http://localhost:3000/api/submissions/${subId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Cookie: attemptCookie },
+            body: JSON.stringify({
+              questionId: practicalQ.id,
+              value: { html: '<main>stub</main>', css: '', criteria: forgedCriteria },
+            }),
+          }),
+          { params: Promise.resolve({ id: subId }) }
+        );
+        expect(fullForgeRes.status).toBe(400);
+
+        // Attack B: criteria-only payload omitting html/css
+        const criteriaOnlyRes = await patchSubmissionApi(
+          new Request(`http://localhost:3000/api/submissions/${subId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Cookie: attemptCookie },
+            body: JSON.stringify({
+              questionId: practicalQ.id,
+              value: { criteria: forgedCriteria },
+            }),
+          }),
+          { params: Promise.resolve({ id: subId }) }
+        );
+        expect(criteriaOnlyRes.status).toBe(400);
+        expect((await ExamRepository.getSubmission(subId))?.answers[practicalQ.id]).toBeUndefined();
+
+        // Direct evaluator defense even on pre-existing poisoned answer payload
+        const evalForged = evaluateAnswer(practicalQ, {
+          questionId: practicalQ.id,
+          value: { html: '<main>stub</main>', css: '', criteria: forgedCriteria } as any,
+        });
+        expect(evalForged.marksAwarded).toBe(0);
+        expect(evalForged.manualMarksAwarded).toBe(0);
+        expect(evalForged.isPendingReview).toBe(true);
+
+        // Cross-exam / foreign question membership rejection
+        const foreignQ = SAMPLE_QUESTIONS.find((q) => !exam.sections.flatMap((s) => s.questionIds).includes(q.id))!;
+        const foreignRes = await patchSubmissionApi(
+          new Request(`http://localhost:3000/api/submissions/${subId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Cookie: attemptCookie },
+            body: JSON.stringify({ questionId: foreignQ.id, value: 'B' }),
+          }),
+          { params: Promise.resolve({ id: subId }) }
+        );
+        expect(foreignRes.status).toBe(400);
+
+        // Oversized payload > 64KB rejected cleanly
+        const hugeHtml = 'a'.repeat(70 * 1024);
+        const oversizedRes = await patchSubmissionApi(
+          new Request(`http://localhost:3000/api/submissions/${subId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Cookie: attemptCookie },
+            body: JSON.stringify({
+              questionId: practicalQ.id,
+              value: { html: hugeHtml, css: '' },
+            }),
+          }),
+          { params: Promise.resolve({ id: subId }) }
+        );
+        expect(oversizedRes.status).toBe(400);
+
+        // Marking unanswered question for review (value: undefined) still succeeds
+        const markReviewRes = await patchSubmissionApi(
+          new Request(`http://localhost:3000/api/submissions/${subId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Cookie: attemptCookie },
+            body: JSON.stringify({ questionId: practicalQ.id, markedForReview: true }),
+          }),
+          { params: Promise.resolve({ id: subId }) }
+        );
+        expect(markReviewRes.status).toBe(200);
+
+        // Save legitimate objective + practical answer and finalize
+        const okObjRes = await patchSubmissionApi(
+          new Request(`http://localhost:3000/api/submissions/${subId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Cookie: attemptCookie },
+            body: JSON.stringify({ questionId: objectiveQ.id, value: objectiveQ.correctAnswer }),
+          }),
+          { params: Promise.resolve({ id: subId }) }
+        );
+        expect(okObjRes.status).toBe(200);
+
+        const okPracRes = await patchSubmissionApi(
+          new Request(`http://localhost:3000/api/submissions/${subId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Cookie: attemptCookie },
+            body: JSON.stringify({
+              questionId: practicalQ.id,
+              value: { html: '<section>Clean</section>', css: 'section { padding: 8px; }' },
+            }),
+          }),
+          { params: Promise.resolve({ id: subId }) }
+        );
+        expect(okPracRes.status).toBe(200);
+
+        const submitRes = await postSubmitApi(
+          new Request(`http://localhost:3000/api/submissions/${subId}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Cookie: attemptCookie },
+            body: JSON.stringify({}),
+          }),
+          { params: Promise.resolve({ id: subId }) }
+        );
+        expect(submitRes.status).toBe(200);
+
+        const storedAfterSubmit = (await ExamRepository.getSubmission(subId))!;
+        expect(storedAfterSubmit.evaluationStatus).toBe('needs_manual_review');
+        expect(storedAfterSubmit.isPendingReview).toBe(true);
+        expect(storedAfterSubmit.manualMarksObtained).toBe(0);
+
+        // Publication must fail before instructor practical grading & finalization
+        const prematurePubRes = await postGradeApi(
+          new Request(`http://localhost:3000/api/submissions/${subId}/grade`, {
+            method: 'POST',
+            headers: instHeaders,
+            body: JSON.stringify({ action: 'publish' }),
+          }),
+          { params: Promise.resolve({ id: subId }) }
+        );
+        expect(prematurePubRes.status).toBe(400);
+
+        // Even if a legacy/tampered row forced evaluationStatus='finalized' without practicalGrades, publish blocks it
+        (storedAfterSubmit as any).evaluationStatus = 'finalized';
+        (storedAfterSubmit as any).isPendingReview = false;
+        const bypassedPubRes = await postGradeApi(
+          new Request(`http://localhost:3000/api/submissions/${subId}/grade`, {
+            method: 'POST',
+            headers: instHeaders,
+            body: JSON.stringify({ action: 'publish' }),
+          }),
+          { params: Promise.resolve({ id: subId }) }
+        );
+        expect(bypassedPubRes.status).toBe(400);
+        expect((await bypassedPubRes.json()).error).toMatch(/lack instructor grading records/i);
+      } finally {
+        setExamRepositoryAdapterForTests(null);
+      }
+    });
+
+    it('blocks partial forged criteria even after instructor grades only the remaining practical question', async () => {
+      const adapter = new LocalFileExamAdapter({ persistToDisk: false });
+      setExamRepositoryAdapterForTests(adapter);
+
+      try {
+        const instHeaders = await createInstructorHeaders();
+        const practicals = SAMPLE_QUESTIONS.filter((q) => q.status === 'approved' && q.type === 'practical');
+        const prac1 = practicals[0];
+        const prac2 = practicals[1];
+
+        const exam = await ExamRepository.createExam({
+          title: 'SEC-01 Partial Forge Test Exam',
+          description: 'Verifies multi-practical incomplete grading gate',
+          instructions: 'Complete both challenges.',
+          durationMinutes: 30,
+          status: 'published',
+          questionIds: [prac1.id, prac2.id],
+        });
+
+        const start = await ExamRepository.startSubmission(exam.id, { studentName: 'SEC01 Partial' });
+        const forgedCriteria1: Record<string, number> = {};
+        for (const c of prac1.practicalCriteria || []) forgedCriteria1[c.id] = c.marks;
+
+        // Direct saveAnswer rejects forged payload as well
+        await expect(
+          ExamRepository.saveAnswer(start.id, {
+            questionId: prac1.id,
+            value: { html: '<p>x</p>', css: '', criteria: forgedCriteria1 } as any,
+          })
+        ).rejects.toThrow(/Unexpected field in practical answer payload/i);
+
+        // Simulate legacy poisoned answer already in storage for prac1 + legitimate work for prac2
+        await ExamRepository.saveAnswer(start.id, {
+          questionId: prac1.id,
+          value: { html: '<p>x</p>', css: '' },
+        });
+        await ExamRepository.saveAnswer(start.id, {
+          questionId: prac2.id,
+          value: { html: '<p>real</p>', css: '' },
+        });
+        const liveSub = (await ExamRepository.getSubmission(start.id))!;
+        (liveSub.answers[prac1.id] as any).value = {
+          html: '<p>x</p>',
+          css: '',
+          criteria: forgedCriteria1,
+        };
+
+        await ExamRepository.finalizeSubmission(start.id);
+
+        // Instructor grades ONLY prac2 with 0 marks
+        const zeroCriteria2: Record<string, number> = {};
+        for (const c of prac2.practicalCriteria || []) zeroCriteria2[c.id] = 0;
+
+        const grade2Res = await postGradeApi(
+          new Request(`http://localhost:3000/api/submissions/${start.id}/grade`, {
+            method: 'POST',
+            headers: instHeaders,
+            body: JSON.stringify({
+              questionId: prac2.id,
+              criteriaMarks: zeroCriteria2,
+              feedback: 'Graded task 2 only.',
+            }),
+          }),
+          { params: Promise.resolve({ id: start.id }) }
+        );
+        expect(grade2Res.status).toBe(200);
+        const grade2Json = await grade2Res.json();
+
+        // Must stay pending manual review with 0 manual marks (no forged prac1 score)
+        expect(grade2Json.submission.isPendingReview).toBe(true);
+        expect(grade2Json.submission.evaluationStatus).toBe('needs_manual_review');
+        expect(grade2Json.submission.manualMarksObtained).toBe(0);
+
+        // Both finalize and publish must remain blocked until prac1 is also graded
+        const finRes = await postGradeApi(
+          new Request(`http://localhost:3000/api/submissions/${start.id}/grade`, {
+            method: 'POST',
+            headers: instHeaders,
+            body: JSON.stringify({ action: 'finalize' }),
+          }),
+          { params: Promise.resolve({ id: start.id }) }
+        );
+        expect(finRes.status).toBe(400);
+
+        const pubRes = await postGradeApi(
+          new Request(`http://localhost:3000/api/submissions/${start.id}/grade`, {
+            method: 'POST',
+            headers: instHeaders,
+            body: JSON.stringify({ action: 'publish' }),
+          }),
+          { params: Promise.resolve({ id: start.id }) }
+        );
+        expect(pubRes.status).toBe(400);
+
+        // Legitimately grade prac1 -> finalize -> publish must succeed
+        const fullCriteria1: Record<string, number> = {};
+        for (const c of prac1.practicalCriteria || []) fullCriteria1[c.id] = c.marks;
+        const grade1Res = await postGradeApi(
+          new Request(`http://localhost:3000/api/submissions/${start.id}/grade`, {
+            method: 'POST',
+            headers: instHeaders,
+            body: JSON.stringify({
+              questionId: prac1.id,
+              criteriaMarks: fullCriteria1,
+              feedback: 'Now instructor-graded.',
+            }),
+          }),
+          { params: Promise.resolve({ id: start.id }) }
+        );
+        expect(grade1Res.status).toBe(200);
+        expect((await grade1Res.json()).submission.evaluationStatus).toBe('finalized');
+
+        const okFinRes = await postGradeApi(
+          new Request(`http://localhost:3000/api/submissions/${start.id}/grade`, {
+            method: 'POST',
+            headers: instHeaders,
+            body: JSON.stringify({ action: 'finalize' }),
+          }),
+          { params: Promise.resolve({ id: start.id }) }
+        );
+        expect(okFinRes.status).toBe(200);
+
+        const okPubRes = await postGradeApi(
+          new Request(`http://localhost:3000/api/submissions/${start.id}/grade`, {
+            method: 'POST',
+            headers: instHeaders,
+            body: JSON.stringify({ action: 'publish' }),
+          }),
+          { params: Promise.resolve({ id: start.id }) }
+        );
+        expect(okPubRes.status).toBe(200);
+      } finally {
+        setExamRepositoryAdapterForTests(null);
+      }
+    });
   });
 });

@@ -147,13 +147,18 @@ export function InstructorSubmissionDetailClient({
 
   const practicalQuestions = auditSummary?.practicalQuestions || [];
   const objectiveCount = auditSummary?.objectiveQuestionCount ?? 0;
+  const hasMissingInstructorPracticalGrades = practicalQuestions.some(
+    (q) => !submission.practicalGrades?.[q.questionId]
+  );
   const isPublished = submission.evaluationStatus === 'published';
   const isReadyToPublish =
-    submission.evaluationStatus === 'ready_to_publish' ||
-    (!submission.isPendingReview && submission.evaluationStatus === 'finalized');
+    !hasMissingInstructorPracticalGrades &&
+    (submission.evaluationStatus === 'ready_to_publish' ||
+      (practicalQuestions.length === 0 && submission.evaluationStatus === 'auto_graded'));
   const isUnderReview = submission.evaluationStatus === 'under_review';
   const isPendingReview = Boolean(
-    submission.isPendingReview ||
+    hasMissingInstructorPracticalGrades ||
+      submission.isPendingReview ||
       submission.evaluationStatus === 'needs_manual_review' ||
       submission.evaluationStatus === 'pending_review'
   );
@@ -442,7 +447,13 @@ export function InstructorSubmissionDetailClient({
             </Button>
           </a>
 
-          {submission.sessionStatus !== 'disqualified' && (isPendingReview || isUnderReview) && (
+          {submission.sessionStatus !== 'disqualified' &&
+            !isPublished &&
+            !isReadyToPublish &&
+            (isPendingReview ||
+              isUnderReview ||
+              submission.evaluationStatus === 'finalized' ||
+              (practicalQuestions.length > 0 && submission.evaluationStatus === 'auto_graded')) && (
             <Button
               size="sm"
               onClick={handleFinalizeEvaluation}
@@ -644,13 +655,18 @@ export function InstructorSubmissionDetailClient({
             const isCodeOpen = Boolean(openCodeIds[q.questionId]);
             const isPreviewOpen = Boolean(openPreviewIds[q.questionId]);
 
+            const instructorGrade = submission.practicalGrades?.[q.questionId];
             const qRubric = rubricScores[q.questionId] || {};
             const qFeedback =
               instructorFeedback[q.questionId] ??
-              (submission.practicalGrades?.[q.questionId]?.feedback || '');
+              (instructorGrade?.feedback || '');
             const criteria = q.criterionResults || [];
+            // Never fall back to student-derived evaluation marks unless an instructor PracticalGradeRecord exists
             const currentTotalAwarded = criteria.reduce(
-              (sum, c) => sum + (qRubric[c.criterionId] ?? c.marksAwarded ?? 0),
+              (sum, c) =>
+                sum +
+                (qRubric[c.criterionId] ??
+                  (instructorGrade ? instructorGrade.criteriaMarks?.[c.criterionId] ?? 0 : 0)),
               0
             );
 
@@ -805,7 +821,9 @@ export function InstructorSubmissionDetailClient({
 
                     <div className="space-y-2">
                       {criteria.map((crit) => {
-                        const score = qRubric[crit.criterionId] ?? crit.marksAwarded ?? 0;
+                        const score =
+                          qRubric[crit.criterionId] ??
+                          (instructorGrade ? instructorGrade.criteriaMarks?.[crit.criterionId] ?? 0 : 0);
 
                         return (
                           <div

@@ -79,9 +79,11 @@ import {
   filterActiveExamQuestions,
   filterUnusedBankQuestions,
   generateRepositoryId,
+  getMissingPracticalGradeIds,
   hasDefaultExamBlueprintMismatch,
   resolveFocusConfig,
   toDbSectionId,
+  validateAndSanitizeStudentAnswer,
   validatePracticalCriteriaMarks,
 } from '../repository-helpers';
 
@@ -1805,13 +1807,29 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     options?: { tabId?: string }
   ): Promise<ExamSubmission> {
     await this.ensureCatalogSeeded();
+    const { data: subMeta, error: subMetaErr } = await this.client
+      .from('examination_submissions')
+      .select('id, exam_id')
+      .eq('id', submissionId)
+      .maybeSingle();
+
+    if (subMetaErr) throwDbError('Lookup submission for answer save', subMetaErr, 500);
+    if (!subMeta) throw new ExamRepositoryError(`Submission ${submissionId} not found.`, 404);
+
+    const examId = (subMeta as { id: string; exam_id: string }).exam_id;
+    const exam = await this.getExamById(examId);
+    if (!exam) throw new ExamRepositoryError(`Examination ${examId} not found.`, 404);
+
+    const qLookup = await this.resolveQuestionLookupForIds(getAllQuestionIds(exam));
+    const sanitized = validateAndSanitizeStudentAnswer(exam, qLookup, answer);
+
     const nowMs = Date.now();
     const { data, error } = await this.client.rpc('fn_save_student_answer', {
       p_submission_id: submissionId,
-      p_question_id: answer.questionId,
-      p_value: answer.value,
+      p_question_id: sanitized.questionId,
+      p_value: sanitized.value ?? null,
       p_marked_for_review:
-        typeof answer.markedForReview === 'boolean' ? answer.markedForReview : null,
+        typeof sanitized.markedForReview === 'boolean' ? sanitized.markedForReview : null,
       p_tab_id: options?.tabId ?? null,
       p_now: new Date(nowMs).toISOString(),
     });
@@ -2237,12 +2255,38 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     await this.ensureCatalogSeeded();
     const sub = await this.getSubmission(submissionId);
     if (!sub) throw new Error(`Submission ${submissionId} not found.`);
+    if (sub.sessionStatus === 'disqualified') {
+      throw new Error('Cannot publish a standard scorecard for a disqualified examination attempt.');
+    }
+    if (sub.isPendingReview) {
+      throw new Error('Cannot publish result while practical questions are pending review.');
+    }
+
     const exam = await this.getExamById(sub.examId);
     if (!exam) throw new Error(`Examination ${sub.examId} not found.`);
 
     const qIds = getAllQuestionIds(exam);
     const qLookup = await this.resolveQuestionLookupForIds(qIds);
-    const hasPracticals = qIds.some((qId) => qLookup.get(qId)?.type === 'practical');
+    const { requiredPracticalIds, missingPracticalIds } = getMissingPracticalGradeIds(
+      exam,
+      qLookup,
+      sub.practicalGrades
+    );
+
+    if (missingPracticalIds.length > 0) {
+      throw new Error(
+        `Cannot publish result: ${missingPracticalIds.length} practical challenge(s) lack instructor grading records.`
+      );
+    }
+
+    const hasPracticals = requiredPracticalIds.length > 0;
+    if (
+      hasPracticals &&
+      sub.evaluationStatus !== 'ready_to_publish' &&
+      sub.evaluationStatus !== 'published'
+    ) {
+      throw new Error('Practical evaluation must be finalized before publishing.');
+    }
 
     const { data, error } = await this.client.rpc('fn_publish_result', {
       p_submission_id: submissionId,

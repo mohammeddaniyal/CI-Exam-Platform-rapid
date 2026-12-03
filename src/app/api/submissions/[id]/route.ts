@@ -226,6 +226,7 @@ export async function PATCH(
       /disqualified/i,
       /paused|suspended|another tab|already submitted|elapsed|Active tab token/i,
       /Submission .* not found/i,
+      /does not belong|Unexpected field|Only html and css|exceeds the maximum|Invalid .* (answer|field|pair)|must be a/i,
     ]);
     const status =
       error instanceof ExamRepositoryError

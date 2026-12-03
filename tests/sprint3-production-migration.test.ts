@@ -197,6 +197,20 @@ describe('Sprint 3: Production Database Migration, Security & Concurrency Suite'
       expect(rpcSql).toContain('SET search_path = public, pg_temp');
       expect(rpcSql).toContain('GRANT EXECUTE ON FUNCTION');
       expect(rpcSql).toContain('TO service_role');
+
+      // SEC-01 additive hardening migration check
+      const sec01File = '20261203000001_sec01_answer_and_publish_hardening.sql';
+      expect(fs.existsSync(path.join(migrationsDir, sec01File))).toBe(true);
+      const sec01Sql = fs.readFileSync(path.join(migrationsDir, sec01File), 'utf-8');
+      expect(sec01Sql).toContain('fn_save_student_answer');
+      expect(sec01Sql).toContain('fn_finalize_grading');
+      expect(sec01Sql).toContain('fn_publish_result');
+      expect(sec01Sql).toContain('pg_column_size(p_value) > 65536');
+      expect(sec01Sql).toContain('exam_section_questions');
+      expect(sec01Sql).toContain("WHERE k.key_name NOT IN ('html', 'css')");
+      expect(sec01Sql).toContain('practical_grades');
+      expect(sec01Sql).toContain("v_sub.evaluation_status NOT IN ('ready_to_publish', 'published')");
+      expect(sec01Sql).toContain('TO service_role');
     });
   });
 
@@ -500,6 +514,40 @@ describe('Sprint 3: Production Database Migration, Security & Concurrency Suite'
       const finalized = await adapter.finalizeSubmission('sub-mock-1');
       expect(commitCalls).toBe(2);
       expect(finalized.submission.status).toBe('submitted');
+
+      // SEC-01 parity checks on SupabasePostgresAdapter:
+      const defaultExamQIds = new Set(defaultExam.sections.flatMap((s) => s.questionIds));
+      const practicalQ = Array.from(buildStaticQuestionMap().values()).find(
+        (q) => q.type === 'practical' && defaultExamQIds.has(q.id)
+      )!;
+      const rpcCountBeforeSave = seenRpcCalls.length;
+      await expect(
+        adapter.saveAnswer('sub-mock-1', {
+          questionId: practicalQ.id,
+          value: { html: '<div/>', css: '', criteria: { 'crit-1': 2 } },
+        })
+      ).rejects.toThrow(/Unexpected field in practical answer payload/i);
+      await expect(
+        adapter.saveAnswer('sub-mock-1', {
+          questionId: 'NON-EXISTENT-FOREIGN-Q',
+          value: 'A',
+        })
+      ).rejects.toThrow(/does not belong to this examination/i);
+      expect(seenRpcCalls.length).toBe(rpcCountBeforeSave);
+
+      // Valid practical save invokes fn_save_student_answer cleanly
+      await adapter.saveAnswer('sub-mock-1', {
+        questionId: practicalQ.id,
+        value: { html: '<div>valid</div>', css: '' },
+      });
+      expect(seenRpcCalls.some((c) => c.fn === 'fn_save_student_answer')).toBe(true);
+
+      // publishResult rejects tampered 'finalized' status lacking practical_grades before calling fn_publish_result
+      (fakeSubmissionRow as any).evaluation_status = 'finalized';
+      (fakeSubmissionRow as any).is_pending_review = false;
+      const rpcCountBeforePublish = seenRpcCalls.length;
+      await expect(adapter.publishResult('sub-mock-1')).rejects.toThrow(/lack instructor grading records/i);
+      expect(seenRpcCalls.length).toBe(rpcCountBeforePublish);
     });
 
     it('uses Postgres transactional RPCs for rate limiting when persistence driver is supabase', async () => {

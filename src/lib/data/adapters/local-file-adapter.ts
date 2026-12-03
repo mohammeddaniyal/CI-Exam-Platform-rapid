@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { Question } from '@/types/question';
+import { Question, StudentAnswer } from '@/types/question';
 import {
   Exam,
   ExamBuilderQuestionSummary,
@@ -63,8 +63,10 @@ import {
   filterActiveExamQuestions,
   filterUnusedBankQuestions,
   generateRepositoryId,
+  getMissingPracticalGradeIds,
   hasDefaultExamBlueprintMismatch,
   resolveFocusConfig,
+  validateAndSanitizeStudentAnswer,
   DEFAULT_EXAM_ID,
 } from '../repository-helpers';
 
@@ -1390,10 +1392,15 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
       throw new Error('Examination submission deadline has elapsed.');
     }
 
-    sub.answers[answer.questionId] = {
-      questionId: answer.questionId,
-      value: answer.value,
-      markedForReview: answer.markedForReview,
+    if (!exam) {
+      throw new ExamRepositoryError(`Examination ${sub.examId} not found.`, 404);
+    }
+    const sanitized = validateAndSanitizeStudentAnswer(exam, this.stores.questionsStore, answer);
+
+    sub.answers[sanitized.questionId] = {
+      questionId: sanitized.questionId,
+      value: sanitized.value as StudentAnswer['value'],
+      markedForReview: sanitized.markedForReview,
     };
     sub.lastActivityAt = nowIso;
     sub.lastHeartbeatAt = nowIso;
@@ -1958,15 +1965,14 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     const exam = this.stores.examsStore.get(sub.examId);
     if (!exam) throw new Error(`Examination ${sub.examId} not found.`);
 
-    const practicalQuestions = getAllQuestionIds(exam)
-      .map((id) => this.stores.questionsStore.get(id))
-      .filter((q): q is Question => q?.type === 'practical');
-
-    const gradedIds = Object.keys(sub.practicalGrades || {});
-    const unreviewed = practicalQuestions.filter((q) => !gradedIds.includes(q.id));
-    if (unreviewed.length > 0) {
+    const { missingPracticalIds } = getMissingPracticalGradeIds(
+      exam,
+      this.stores.questionsStore,
+      sub.practicalGrades
+    );
+    if (missingPracticalIds.length > 0) {
       throw new Error(
-        `Cannot finalize evaluation. ${unreviewed.length} practical challenge(s) remain unreviewed.`
+        `Cannot finalize evaluation. ${missingPracticalIds.length} practical challenge(s) remain unreviewed.`
       );
     }
 
@@ -1991,15 +1997,22 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     const exam = this.stores.examsStore.get(sub.examId);
     if (!exam) throw new Error(`Examination ${sub.examId} not found.`);
 
-    const practicalQuestions = getAllQuestionIds(exam)
-      .map((id) => this.stores.questionsStore.get(id))
-      .filter((q): q is Question => q?.type === 'practical');
+    const { requiredPracticalIds, missingPracticalIds } = getMissingPracticalGradeIds(
+      exam,
+      this.stores.questionsStore,
+      sub.practicalGrades
+    );
+
+    if (missingPracticalIds.length > 0) {
+      throw new Error(
+        `Cannot publish result: ${missingPracticalIds.length} practical challenge(s) lack instructor grading records.`
+      );
+    }
 
     if (
-      practicalQuestions.length > 0 &&
+      requiredPracticalIds.length > 0 &&
       sub.evaluationStatus !== 'ready_to_publish' &&
-      sub.evaluationStatus !== 'published' &&
-      sub.evaluationStatus !== 'finalized'
+      sub.evaluationStatus !== 'published'
     ) {
       throw new Error('Practical evaluation must be finalized before publishing.');
     }

@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { Question, QuestionEvaluationResult } from '@/types/question';
+import { Question, QuestionEvaluationResult, StudentAnswer } from '@/types/question';
 import {
   Exam,
   ExamBuilderQuestionSummary,
@@ -8,6 +8,7 @@ import {
   ExamSubmission,
   InstructorSubmissionAuditSummary,
   InstructorSubmissionExamMeta,
+  PracticalGradeRecord,
   SanitizedQuestion,
   SessionEvent,
   SessionStatus,
@@ -42,6 +43,171 @@ import { evaluateSubmission } from '@/lib/evaluation/evaluator';
 import { ExamRepositoryError, SubmissionSessionSnapshot } from './repository-types';
 
 export const DEFAULT_EXAM_ID = 'exam-html-css-foundations';
+export const MAX_STUDENT_ANSWER_BYTES = 64 * 1024; // 64 KB cap per saved answer payload
+
+/**
+ * Validates question membership, payload size, and per-type schema for student answers.
+ * Strictly rejects unexpected fields (e.g. `criteria` inside practical submissions).
+ */
+export function validateAndSanitizeStudentAnswer(
+  exam: Exam,
+  questionLookup: Map<string, Question>,
+  answer: { questionId: string; value: unknown; markedForReview?: boolean }
+): { questionId: string; value: StudentAnswer['value'] | undefined; markedForReview?: boolean } {
+  const questionId = typeof answer.questionId === 'string' ? answer.questionId.trim() : '';
+  if (!questionId) {
+    throw new ExamRepositoryError('Question ID is required.', 400);
+  }
+
+  const examQuestionIds = new Set(getAllQuestionIds(exam));
+  if (!examQuestionIds.has(questionId)) {
+    throw new ExamRepositoryError('Question does not belong to this examination.', 400);
+  }
+
+  const question = questionLookup.get(questionId);
+  if (!question) {
+    throw new ExamRepositoryError('Examination question definition not found.', 400);
+  }
+
+  // Allow review-flag toggles when question has no answer yet
+  if (answer.value === undefined || answer.value === null) {
+    return {
+      questionId,
+      value: undefined,
+      markedForReview: answer.markedForReview,
+    };
+  }
+
+  let serialized = '';
+  try {
+    serialized = JSON.stringify(answer.value);
+  } catch {
+    throw new ExamRepositoryError('Submitted answer payload cannot be serialized.', 400);
+  }
+  if (typeof serialized !== 'string' || Buffer.byteLength(serialized, 'utf8') > MAX_STUDENT_ANSWER_BYTES) {
+    throw new ExamRepositoryError('Submitted answer exceeds the maximum allowed payload size.', 400);
+  }
+
+  const raw = answer.value;
+
+  switch (question.type) {
+    case 'single-choice': {
+      if (typeof raw !== 'string' || raw.length > 256) {
+        throw new ExamRepositoryError('Invalid single-choice answer format.', 400);
+      }
+      return { questionId, value: raw, markedForReview: answer.markedForReview };
+    }
+
+    case 'multi-select': {
+      if (Array.isArray(raw)) {
+        if (raw.length > 50 || !raw.every((item) => typeof item === 'string' && item.length <= 256)) {
+          throw new ExamRepositoryError('Invalid multi-select answer selection list.', 400);
+        }
+        return { questionId, value: [...raw], markedForReview: answer.markedForReview };
+      }
+      if (typeof raw === 'string' && raw.length <= 256) {
+        return { questionId, value: raw, markedForReview: answer.markedForReview };
+      }
+      throw new ExamRepositoryError('Invalid multi-select answer format.', 400);
+    }
+
+    case 'predict-output':
+    case 'find-error':
+    case 'code-completion': {
+      if (typeof raw !== 'string' || raw.length > 16384) {
+        throw new ExamRepositoryError('Invalid text answer format.', 400);
+      }
+      return { questionId, value: raw, markedForReview: answer.markedForReview };
+    }
+
+    case 'ordering': {
+      if (!Array.isArray(raw) || raw.length > 50 || !raw.every((item) => typeof item === 'string' && item.length <= 256)) {
+        throw new ExamRepositoryError('Invalid ordering answer sequence.', 400);
+      }
+      return { questionId, value: [...raw], markedForReview: answer.markedForReview };
+    }
+
+    case 'matching': {
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+        throw new ExamRepositoryError('Invalid matching answer payload.', 400);
+      }
+      const entries = Object.entries(raw as Record<string, unknown>);
+      if (entries.length > 50) {
+        throw new ExamRepositoryError('Matching answer payload exceeds allowed pair count.', 400);
+      }
+      const allowedKeys =
+        question.matchingPairs && question.matchingPairs.length > 0
+          ? new Set(question.matchingPairs.map((pair) => pair.left))
+          : null;
+      const cleanMap: Record<string, string> = {};
+      for (const [k, v] of entries) {
+        if (k.length > 512 || typeof v !== 'string' || v.length > 2048) {
+          throw new ExamRepositoryError('Invalid matching pair value in answer payload.', 400);
+        }
+        if (allowedKeys && !allowedKeys.has(k)) {
+          throw new ExamRepositoryError('Unexpected field in matching answer payload.', 400);
+        }
+        cleanMap[k] = v;
+      }
+      return { questionId, value: cleanMap, markedForReview: answer.markedForReview };
+    }
+
+    case 'practical': {
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+        throw new ExamRepositoryError('Practical answer must be an object containing html and css fields.', 400);
+      }
+      const record = raw as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        if (key !== 'html' && key !== 'css') {
+          throw new ExamRepositoryError(
+            'Unexpected field in practical answer payload. Only html and css are permitted.',
+            400
+          );
+        }
+      }
+      if ('html' in record && record.html !== undefined && typeof record.html !== 'string') {
+        throw new ExamRepositoryError('Practical answer html field must be a string.', 400);
+      }
+      if ('css' in record && record.css !== undefined && typeof record.css !== 'string') {
+        throw new ExamRepositoryError('Practical answer css field must be a string.', 400);
+      }
+      const sanitizedPractical: { html: string; css: string } = {
+        html: typeof record.html === 'string' ? record.html : '',
+        css: typeof record.css === 'string' ? record.css : '',
+      };
+      return {
+        questionId,
+        value: sanitizedPractical,
+        markedForReview: answer.markedForReview,
+      };
+    }
+
+    default:
+      throw new ExamRepositoryError('Unsupported question type.', 400);
+  }
+}
+
+/**
+ * Returns practical question IDs belonging to an exam that do not yet have an
+ * instructor-recorded PracticalGradeRecord in `practicalGrades`.
+ */
+export function getMissingPracticalGradeIds(
+  exam: Exam,
+  questionLookup: Map<string, Question>,
+  practicalGrades?: Record<string, PracticalGradeRecord>
+): { requiredPracticalIds: string[]; missingPracticalIds: string[] } {
+  const requiredPracticalIds: string[] = [];
+  for (const qId of getAllQuestionIds(exam)) {
+    const q = questionLookup.get(qId);
+    if (q?.type === 'practical') {
+      requiredPracticalIds.push(qId);
+    }
+  }
+  const missingPracticalIds = requiredPracticalIds.filter(
+    (qId) => !practicalGrades || !Object.prototype.hasOwnProperty.call(practicalGrades, qId)
+  );
+  return { requiredPracticalIds, missingPracticalIds };
+}
 
 export function generateRepositoryId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${crypto.randomBytes(6).toString('hex')}`;
