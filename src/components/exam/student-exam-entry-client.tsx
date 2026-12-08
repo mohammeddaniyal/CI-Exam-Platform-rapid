@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { StudentExamSummary } from '@/types/exam';
 import { CodeImpactLogo } from '@/components/brand/logo';
@@ -33,9 +34,13 @@ interface GeneratedCredentials {
 export function StudentExamEntryClient({
   examId,
   initialSummary,
+  invitationRequired = false,
+  resumableSubmissionId,
 }: {
   examId: string;
   initialSummary: StudentExamSummary | null;
+  invitationRequired?: boolean;
+  resumableSubmissionId?: string;
 }) {
   const router = useRouter();
   const session = initialSummary;
@@ -221,6 +226,55 @@ export function StudentExamEntryClient({
     router.push(`/exam/${examId}/take?sub=${credentials.submissionId}`);
   };
 
+  if (invitationRequired) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[#FAFAFA]">
+        <Card className="max-w-md w-full text-center py-8 border-gray-200">
+          <CardContent className="space-y-4">
+            <Lock className="w-12 h-12 text-[#FF5800] mx-auto" />
+            <h2 className="text-xl font-bold text-[#05192F]">Examination Invitation Required</h2>
+            <p className="text-sm text-gray-600 leading-relaxed">
+              Direct access to examinations is disabled. Please open the unique invitation link and access code shared by your instructor to begin.
+            </p>
+            <div className="pt-2 flex justify-center gap-2">
+              <Link href="/">
+                <Button variant="outline" size="sm">Portal Home</Button>
+              </Link>
+              <Link href="/check-result">
+                <Button size="sm" className="bg-[#005075] hover:bg-[#003b57] text-white">
+                  Check Result
+                </Button>
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (resumableSubmissionId && session) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[#FAFAFA]">
+        <Card className="max-w-md w-full text-center py-8 border-gray-200">
+          <CardContent className="space-y-4">
+            <ShieldCheck className="w-12 h-12 text-[#005075] mx-auto" />
+            <h2 className="text-xl font-bold text-[#05192F]">Active Attempt Detected</h2>
+            <p className="text-sm text-gray-600 leading-relaxed">
+              You already have a verified session entry for <strong>{session.title}</strong>.
+            </p>
+            <div className="pt-2">
+              <Link href={`/exam/${examId}/take?sub=${resumableSubmissionId}`}>
+                <Button className="gap-2 bg-[#FF5800] hover:bg-[#e04d00] text-white text-xs font-semibold">
+                  Resume Examination <ArrowRight className="w-4 h-4" />
+                </Button>
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   if (!session) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6 bg-[#FAFAFA]">
@@ -245,10 +299,10 @@ export function StudentExamEntryClient({
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA]">
       {/* Top Simple Brand Bar */}
-      <header className="border-b border-gray-200 bg-white py-4 px-6">
+      <header className="bg-[#0A1A2B] border-b border-[#18314E] text-white py-3.5 px-6">
         <div className="max-w-4xl mx-auto flex items-center justify-between">
-          <CodeImpactLogo size="md" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-[#FF5800] bg-orange-50 px-2.5 py-1 rounded-full border border-orange-200">
+          <CodeImpactLogo size="md" theme="dark" />
+          <span className="text-xs font-semibold uppercase tracking-wider text-orange-300 bg-[#FF5800]/20 px-2.5 py-1 rounded-full border border-[#FF5800]/40">
             Official Examination
           </span>
         </div>

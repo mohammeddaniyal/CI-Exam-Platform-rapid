@@ -1,4 +1,9 @@
-import { getActivePersistenceDriver, type PersistenceDriver } from '@/utils/supabase/admin';
+import path from 'path';
+import {
+  getActivePersistenceDriver,
+  isDevelopmentDemoModeAllowed,
+  type PersistenceDriver,
+} from '@/utils/supabase/admin';
 import { LocalFileExamAdapter } from './adapters/local-file-adapter';
 import { SupabasePostgresAdapter } from './adapters/supabase-postgres-adapter';
 import {
@@ -7,6 +12,7 @@ import {
   type ExamRepositoryAdapter,
   type UpdateExamConfigInput,
 } from './repository-types';
+import type { ExamSubmission, StartSessionCredentialsResult } from '@/types/exam';
 
 export {
   ExamRepositoryError,
@@ -22,6 +28,33 @@ export {
 
 let overrideAdapterForTests: ExamRepositoryAdapter | null = null;
 const cachedAdapters = new Map<PersistenceDriver, ExamRepositoryAdapter>();
+let cachedDemoAdapter: LocalFileExamAdapter | null = null;
+
+const DEMO_STORAGE_DIR = path.resolve(process.cwd(), '.data-demo');
+
+export function isDemoSessionId(sessionId: string | undefined | null): boolean {
+  return Boolean(
+    isDevelopmentDemoModeAllowed() &&
+      typeof sessionId === 'string' &&
+      sessionId.startsWith('demo-esess-')
+  );
+}
+
+export function isDemoSubmissionId(submissionId: string | undefined | null): boolean {
+  return Boolean(
+    isDevelopmentDemoModeAllowed() &&
+      typeof submissionId === 'string' &&
+      submissionId.startsWith('demo-sub-')
+  );
+}
+
+export function isDemoInvitationToken(token: string | undefined | null): boolean {
+  return Boolean(
+    isDevelopmentDemoModeAllowed() &&
+      typeof token === 'string' &&
+      token.trim().startsWith('demo_')
+  );
+}
 
 export function setExamRepositoryAdapterForTests(adapter: ExamRepositoryAdapter | null): void {
   if (process.env.NODE_ENV === 'production' && adapter !== null) {
@@ -54,6 +87,99 @@ export function getExamRepositoryAdapter(): ExamRepositoryAdapter {
   return adapter;
 }
 
+/**
+ * Isolated development-only repository targeting `.data-demo/` (or in-memory in Vitest).
+ * Strictly unavailable whenever NODE_ENV=production or VERCEL=1.
+ */
+export function getDemoExamRepositoryAdapter(): LocalFileExamAdapter {
+  if (!isDevelopmentDemoModeAllowed()) {
+    throw new ExamRepositoryError('Development demo mode is disabled in production.', 403);
+  }
+
+  if (!cachedDemoAdapter) {
+    cachedDemoAdapter = new LocalFileExamAdapter({
+      persistToDisk: true,
+      storageDir: DEMO_STORAGE_DIR,
+      globalStoreKey: '__codeImpactDemoExamStores',
+      isDemoStore: true,
+    });
+  }
+  return cachedDemoAdapter;
+}
+
+function getDemoAdapterIfActive(): LocalFileExamAdapter | null {
+  if (!isDevelopmentDemoModeAllowed()) return null;
+  const demo = getDemoExamRepositoryAdapter();
+  return demo.hasAnyRecords() ? demo : null;
+}
+
+function adapterForSubmission(submissionId: string): ExamRepositoryAdapter {
+  if (isDemoSubmissionId(submissionId)) {
+    return getDemoExamRepositoryAdapter();
+  }
+  return getExamRepositoryAdapter();
+}
+
+function adapterForSession(sessionId: string): ExamRepositoryAdapter {
+  if (isDemoSessionId(sessionId)) {
+    return getDemoExamRepositoryAdapter();
+  }
+  return getExamRepositoryAdapter();
+}
+
+export async function createAndStartDemoSession(options: {
+  examId?: string;
+  durationMinutes?: number;
+  title?: string;
+  instructorId?: string;
+} = {}): Promise<StartSessionCredentialsResult> {
+  if (!isDevelopmentDemoModeAllowed()) {
+    throw new ExamRepositoryError('Development demo mode is disabled in production.', 403);
+  }
+
+  const demo = getDemoExamRepositoryAdapter();
+  const exams = await demo.listExams();
+  const published = exams.filter((e) => e.status === 'published');
+  const chosenExam =
+    (options.examId ? published.find((e) => e.id === options.examId) : undefined) ||
+    published.find((e) => e.id === 'exam-bba-ai-digital-skills') ||
+    published[0];
+
+  if (!chosenExam) {
+    throw new ExamRepositoryError('No published examination available for demo session.', 400);
+  }
+
+  const resolvedInstructorId =
+    options.instructorId && (await demo.getInstructorById(options.instructorId))
+      ? options.instructorId
+      : 'demo-inst-dev';
+
+  const duration =
+    typeof options.durationMinutes === 'number' &&
+    Number.isFinite(options.durationMinutes) &&
+    options.durationMinutes > 0
+      ? Math.round(options.durationMinutes)
+      : chosenExam.durationMinutes;
+
+  const created = await demo.createExamSession(
+    {
+      examId: chosenExam.id,
+      title: options.title?.trim() || `[DEMO] ${chosenExam.title}`,
+      durationMinutes: duration,
+    },
+    resolvedInstructorId
+  );
+
+  return demo.startExamSession(created.id, resolvedInstructorId);
+}
+
+export async function resetDemoSessionsData(): Promise<void> {
+  if (!isDevelopmentDemoModeAllowed()) {
+    throw new ExamRepositoryError('Development demo mode is disabled in production.', 403);
+  }
+  await getDemoExamRepositoryAdapter().resetDemoData();
+}
+
 export const ExamRepository: ExamRepositoryAdapter = {
   getAllQuestions: () => getExamRepositoryAdapter().getAllQuestions(),
   getApprovedQuestions: () => getExamRepositoryAdapter().getApprovedQuestions(),
@@ -75,76 +201,180 @@ export const ExamRepository: ExamRepositoryAdapter = {
     getExamRepositoryAdapter().extendExamGlobalTime(id, additionalMinutes, reason),
   closeExam: (id, reason) => getExamRepositoryAdapter().closeExam(id, reason),
 
-  getStudentExamPayload: (examId) => getExamRepositoryAdapter().getStudentExamPayload(examId),
+  getStudentExamPayload: (examId, submission) =>
+    getExamRepositoryAdapter().getStudentExamPayload(examId, submission),
   getStudentExamSummary: (examId) => getExamRepositoryAdapter().getStudentExamSummary(examId),
 
   startSubmission: (examId, details) => getExamRepositoryAdapter().startSubmission(examId, details),
-  getSubmissionByReference: (ref) => getExamRepositoryAdapter().getSubmissionByReference(ref),
-  getSubmission: (submissionId) => getExamRepositoryAdapter().getSubmission(submissionId),
+  getSubmissionByReference: async (ref): Promise<ExamSubmission | undefined> => {
+    const primary = await getExamRepositoryAdapter().getSubmissionByReference(ref);
+    if (primary) return primary;
+    const demo = getDemoAdapterIfActive();
+    return demo ? demo.getSubmissionByReference(ref) : undefined;
+  },
+  getSubmission: (submissionId) => adapterForSubmission(submissionId).getSubmission(submissionId),
   expireSessionIfElapsed: (submissionId, nowMs) =>
-    getExamRepositoryAdapter().expireSessionIfElapsed(submissionId, nowMs),
+    adapterForSubmission(submissionId).expireSessionIfElapsed(submissionId, nowMs),
   getSubmissionSessionSnapshot: (submissionId, tabId, nowMs) =>
-    getExamRepositoryAdapter().getSubmissionSessionSnapshot(submissionId, tabId, nowMs),
+    adapterForSubmission(submissionId).getSubmissionSessionSnapshot(submissionId, tabId, nowMs),
 
   enterSession: (submissionId, options) =>
-    getExamRepositoryAdapter().enterSession(submissionId, options),
+    adapterForSubmission(submissionId).enterSession(submissionId, options),
   recordHeartbeat: (submissionId, options) =>
-    getExamRepositoryAdapter().recordHeartbeat(submissionId, options),
+    adapterForSubmission(submissionId).recordHeartbeat(submissionId, options),
   claimSessionTab: (submissionId, tabId) =>
-    getExamRepositoryAdapter().claimSessionTab(submissionId, tabId),
+    adapterForSubmission(submissionId).claimSessionTab(submissionId, tabId),
   recordFocusEvent: (submissionId, input) =>
-    getExamRepositoryAdapter().recordFocusEvent(submissionId, input),
+    adapterForSubmission(submissionId).recordFocusEvent(submissionId, input),
 
   saveAnswer: (submissionId, answer, options) =>
-    getExamRepositoryAdapter().saveAnswer(submissionId, answer, options),
+    adapterForSubmission(submissionId).saveAnswer(submissionId, answer, options),
   finalizeSubmission: (submissionId, options) =>
-    getExamRepositoryAdapter().finalizeSubmission(submissionId, options),
+    adapterForSubmission(submissionId).finalizeSubmission(submissionId, options),
   finalizeSubmissionIdempotent: (submissionId, options) =>
-    getExamRepositoryAdapter().finalizeSubmissionIdempotent(submissionId, options),
+    adapterForSubmission(submissionId).finalizeSubmissionIdempotent(submissionId, options),
 
   extendSessionTime: (submissionId, additionalMinutes, reason) =>
-    getExamRepositoryAdapter().extendSessionTime(submissionId, additionalMinutes, reason),
+    adapterForSubmission(submissionId).extendSessionTime(submissionId, additionalMinutes, reason),
   suspendSession: (submissionId, reason) =>
-    getExamRepositoryAdapter().suspendSession(submissionId, reason),
+    adapterForSubmission(submissionId).suspendSession(submissionId, reason),
   resumeSession: (submissionId, reason) =>
-    getExamRepositoryAdapter().resumeSession(submissionId, reason),
+    adapterForSubmission(submissionId).resumeSession(submissionId, reason),
   forceSubmitSession: (submissionId, reason) =>
-    getExamRepositoryAdapter().forceSubmitSession(submissionId, reason),
+    adapterForSubmission(submissionId).forceSubmitSession(submissionId, reason),
   disqualifySubmission: (submissionId, reason) =>
-    getExamRepositoryAdapter().disqualifySubmission(submissionId, reason),
+    adapterForSubmission(submissionId).disqualifySubmission(submissionId, reason),
   addSessionNote: (submissionId, noteText) =>
-    getExamRepositoryAdapter().addSessionNote(submissionId, noteText),
+    adapterForSubmission(submissionId).addSessionNote(submissionId, noteText),
 
-  listSessionEvents: (filter) => getExamRepositoryAdapter().listSessionEvents(filter),
+  listSessionEvents: (filter) =>
+    filter.submissionId && isDemoSubmissionId(filter.submissionId)
+      ? getDemoExamRepositoryAdapter().listSessionEvents(filter)
+      : getExamRepositoryAdapter().listSessionEvents(filter),
   getExamMonitorData: (examId, nowMs) =>
     getExamRepositoryAdapter().getExamMonitorData(examId, nowMs),
   getExamSettingsSummary: (examId, nowMs) =>
     getExamRepositoryAdapter().getExamSettingsSummary(examId, nowMs),
 
   gradePracticalQuestion: (submissionId, questionId, criteriaMarks, feedback) =>
-    getExamRepositoryAdapter().gradePracticalQuestion(
+    adapterForSubmission(submissionId).gradePracticalQuestion(
       submissionId,
       questionId,
       criteriaMarks,
       feedback
     ),
-  finalizeGrading: (submissionId) => getExamRepositoryAdapter().finalizeGrading(submissionId),
-  publishResult: (submissionId) => getExamRepositoryAdapter().publishResult(submissionId),
+  finalizeGrading: (submissionId) =>
+    adapterForSubmission(submissionId).finalizeGrading(submissionId),
+  publishResult: (submissionId) => adapterForSubmission(submissionId).publishResult(submissionId),
   reopenResult: (submissionId, reason) =>
-    getExamRepositoryAdapter().reopenResult(submissionId, reason),
+    adapterForSubmission(submissionId).reopenResult(submissionId, reason),
   regenerateAccessCode: (submissionId) =>
-    getExamRepositoryAdapter().regenerateAccessCode(submissionId),
+    adapterForSubmission(submissionId).regenerateAccessCode(submissionId),
 
   getEvaluationReport: (submissionId) =>
-    getExamRepositoryAdapter().getEvaluationReport(submissionId),
-  listAllSubmissions: () => getExamRepositoryAdapter().listAllSubmissions(),
-  listSubmissionsForExam: (examId) => getExamRepositoryAdapter().listSubmissionsForExam(examId),
-  listSubmissionSummaries: (examId) => getExamRepositoryAdapter().listSubmissionSummaries(examId),
+    adapterForSubmission(submissionId).getEvaluationReport(submissionId),
+  listAllSubmissions: async () => {
+    const primary = await getExamRepositoryAdapter().listAllSubmissions();
+    const demo = getDemoAdapterIfActive();
+    if (!demo) return primary;
+    const demoSubs = await demo.listAllSubmissions();
+    return [...demoSubs, ...primary].sort(
+      (a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()
+    );
+  },
+  listSubmissionsForExam: async (examId) => {
+    const primary = await getExamRepositoryAdapter().listSubmissionsForExam(examId);
+    const demo = getDemoAdapterIfActive();
+    if (!demo) return primary;
+    const demoSubs = await demo.listSubmissionsForExam(examId);
+    return [...demoSubs, ...primary];
+  },
+  listSubmissionSummaries: async (examId) => {
+    const primary = await getExamRepositoryAdapter().listSubmissionSummaries(examId);
+    const demo = getDemoAdapterIfActive();
+    if (!demo) return primary;
+    const demoSummaries = await demo.listSubmissionSummaries(examId);
+    return [...demoSummaries, ...primary].sort(
+      (a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()
+    );
+  },
   getInstructorSubmissionDetailData: (submissionId) =>
-    getExamRepositoryAdapter().getInstructorSubmissionDetailData(submissionId),
+    adapterForSubmission(submissionId).getInstructorSubmissionDetailData(submissionId),
   listApprovedQuestionBankSummaries: () =>
     getExamRepositoryAdapter().listApprovedQuestionBankSummaries(),
 
-  resetSubmissions: () => getExamRepositoryAdapter().resetSubmissions(),
+  listInstructors: () => getExamRepositoryAdapter().listInstructors(),
+  getInstructorById: (id) => getExamRepositoryAdapter().getInstructorById(id),
+  createExamSession: (input, instructorId) =>
+    getExamRepositoryAdapter().createExamSession(input, instructorId),
+  listExamSessions: async (filter) => {
+    const primary = await getExamRepositoryAdapter().listExamSessions(filter);
+    const demo = getDemoAdapterIfActive();
+    if (!demo) return primary;
+    const demoSessions = await demo.listExamSessions(filter);
+    return [...demoSessions, ...primary].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  },
+  getExamSession: (sessionId) => adapterForSession(sessionId).getExamSession(sessionId),
+  getExamSessionDetailForInstructor: (sessionId, instructorId) =>
+    adapterForSession(sessionId).getExamSessionDetailForInstructor(sessionId, instructorId),
+  startExamSession: (sessionId, instructorId) =>
+    adapterForSession(sessionId).startExamSession(sessionId, instructorId),
+  regenerateExamSessionCredentials: (sessionId, instructorId) =>
+    adapterForSession(sessionId).regenerateExamSessionCredentials(sessionId, instructorId),
+  closeExamSession: (sessionId, instructorId) =>
+    adapterForSession(sessionId).closeExamSession(sessionId, instructorId),
+  getPublicSessionByToken: (invitationToken) =>
+    (isDemoInvitationToken(invitationToken)
+      ? getDemoExamRepositoryAdapter()
+      : getExamRepositoryAdapter()
+    ).getPublicSessionByToken(invitationToken),
+  joinExamSessionWithCode: (invitationToken, input) =>
+    (isDemoInvitationToken(invitationToken)
+      ? getDemoExamRepositoryAdapter()
+      : getExamRepositoryAdapter()
+    ).joinExamSessionWithCode(invitationToken, input),
+
+  listStudentProfiles: async (filter) => {
+    const primary = await getExamRepositoryAdapter().listStudentProfiles(filter);
+    const demo = getDemoAdapterIfActive();
+    if (!demo) return primary;
+    const demoStudents = await demo.listStudentProfiles(filter);
+    return [...demoStudents, ...primary];
+  },
+  getStudentProfileById: async (studentId) => {
+    const primary = await getExamRepositoryAdapter().getStudentProfileById(studentId);
+    if (primary) return primary;
+    const demo = getDemoAdapterIfActive();
+    return demo ? demo.getStudentProfileById(studentId) : undefined;
+  },
+  getStudentProfileByEnrollment: async (enrollmentNumber) => {
+    const primary = await getExamRepositoryAdapter().getStudentProfileByEnrollment(enrollmentNumber);
+    if (primary) return primary;
+    const demo = getDemoAdapterIfActive();
+    return demo ? demo.getStudentProfileByEnrollment(enrollmentNumber) : undefined;
+  },
+  verifyStudentIdentity: async (studentId, instructorId, status, sessionId?: string) => {
+    if (sessionId && isDemoSessionId(sessionId)) {
+      return getDemoExamRepositoryAdapter().verifyStudentIdentity(studentId, instructorId, status);
+    }
+    const demo = getDemoAdapterIfActive();
+    if (demo) {
+      const demoFound = await demo.getStudentProfileById(studentId);
+      if (demoFound) {
+        return demo.verifyStudentIdentity(studentId, 'demo-inst-dev', status);
+      }
+    }
+    return getExamRepositoryAdapter().verifyStudentIdentity(studentId, instructorId, status);
+  },
+  authorizeAttemptRecovery: (submissionId, instructorId) =>
+    adapterForSubmission(submissionId).authorizeAttemptRecovery(submissionId, instructorId),
+
+  resetSubmissions: async () => {
+    await getExamRepositoryAdapter().resetSubmissions();
+    const demo = getDemoAdapterIfActive();
+    if (demo) await demo.resetDemoData();
+  },
   resetExamsToDefault: () => getExamRepositoryAdapter().resetExamsToDefault(),
 };

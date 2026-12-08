@@ -2,24 +2,37 @@ import Link from 'next/link';
 import { CodeImpactLogo } from '@/components/brand/logo';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
-import { BookOpen, GraduationCap, ArrowRight, ShieldCheck, FileCheck, Layers, KeyRound, CheckCircle2 } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  FileCheck,
+  KeyRound,
+  Link2,
+  ShieldCheck,
+} from 'lucide-react';
 
 export default function HomePage() {
   return (
     <div className="flex-1 flex flex-col min-h-screen bg-[#FAFAFA]">
-      {/* Top Header */}
-      <header className="border-b border-gray-200 bg-white sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-          <CodeImpactLogo size="md" />
+      {/* Top Institutional Header */}
+      <header className="bg-[#0A1A2B] border-b border-[#18314E] text-white sticky top-0 z-30 shadow-xs">
+        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <CodeImpactLogo size="md" theme="dark" />
+            <span className="hidden sm:inline-block text-xs font-semibold tracking-wide text-slate-200 bg-white/10 border border-white/15 px-2.5 py-0.5 rounded">
+              Code Impact Academy
+            </span>
+          </div>
           <nav className="flex items-center gap-2 sm:gap-3">
             <Link href="/check-result">
-              <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-gray-700 hover:text-[#FF5800]">
+              <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-slate-100 hover:text-white hover:bg-white/10">
                 <FileCheck className="w-3.5 h-3.5 text-[#FF5800]" />
-                <span className="hidden sm:inline">Check Examination</span> Result
+                <span>Check Result</span>
               </Button>
             </Link>
-            <Link href="/instructor/exams" prefetch={false}>
-              <Button variant="outline" size="sm" className="text-xs">
+            <Link href="/instructor/sessions" prefetch={false}>
+              <Button size="sm" className="text-xs bg-[#FF5800] hover:bg-[#e04d00] text-white font-semibold">
                 Instructor Workspace
               </Button>
             </Link>
@@ -31,39 +44,40 @@ export default function HomePage() {
       <main className="flex-1 max-w-6xl mx-auto px-6 py-12 flex flex-col justify-center">
         <div className="text-center max-w-2xl mx-auto mb-12">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-50 border border-orange-200 text-[#FF5800] text-xs font-semibold uppercase tracking-wider mb-4">
-            Curriculum-Based Assessment
+            Invitation-Based Examination Portal
           </div>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-[#05192F] tracking-tight mb-4">
-            Understand. Apply. Demonstrate.
+            Assessments. Learning. Progress.
           </h1>
           <p className="text-base text-gray-600 leading-relaxed">
-            A structured assessment platform that helps students demonstrate their programming knowledge through objective questions, code analysis, and practical challenges.
+            A secure examination platform for Code Impact Academy students.
           </p>
         </div>
 
-        {/* Action Gateways - 3 Core Columns */}
+        {/* Portal Gateways (Invitation Guidance, Result Verification, Protected Instructor Workspace) */}
         <div className="grid md:grid-cols-3 gap-6 mb-16">
-          {/* 1. Student Examination Gateway */}
-          <Card className="hover:border-[#FF5800] hover:shadow-md transition-all flex flex-col justify-between border-gray-200">
+          {/* 1. Student Invitation Guidance */}
+          <Card className="border-orange-200 bg-white flex flex-col justify-between shadow-xs">
             <CardHeader className="pb-3">
               <div className="w-10 h-10 rounded-lg bg-orange-100 text-[#FF5800] flex items-center justify-center mb-2">
-                <GraduationCap className="w-5 h-5" />
+                <Link2 className="w-5 h-5" />
               </div>
-              <CardTitle className="text-lg text-[#05192F]">Student Examination</CardTitle>
+              <CardTitle className="text-lg text-[#05192F]">
+                Have an examination invitation?
+              </CardTitle>
               <CardDescription className="text-xs leading-relaxed">
-                Take your assigned examination, demonstrate your understanding, and complete practical programming challenges.
+                Examinations are accessed exclusively through a private invitation link and session access code shared by your instructor.
               </CardDescription>
             </CardHeader>
             <CardContent className="pt-2">
-              <Link href="/exam/exam-html-css-foundations">
-                <Button className="w-full gap-2 bg-[#FF5800] hover:bg-[#e04d00] text-white text-xs font-semibold shadow-xs">
-                  Start Examination <ArrowRight className="w-3.5 h-3.5" />
-                </Button>
-              </Link>
+              <div className="p-3 rounded-lg bg-orange-50/70 border border-orange-100 text-xs text-gray-700 space-y-1">
+                <p className="font-semibold text-[#05192F]">To begin your examination:</p>
+                <p>Open your instructor-generated invitation link, verify the session access code, and enter your full name and enrollment number.</p>
+              </div>
             </CardContent>
           </Card>
 
-          {/* 2. Result Access Portal Gateway */}
+          {/* 2. Result Access Portal Gateway (Unchanged Workflow) */}
           <Card className="hover:border-[#005075] hover:shadow-md transition-all flex flex-col justify-between border-slate-200 bg-linear-to-b from-white to-slate-50/50">
             <CardHeader className="pb-3">
               <div className="w-10 h-10 rounded-lg bg-[#005075]/10 text-[#005075] flex items-center justify-center mb-2">
@@ -71,7 +85,7 @@ export default function HomePage() {
               </div>
               <CardTitle className="text-lg text-[#05192F]">Check Your Result</CardTitle>
               <CardDescription className="text-xs leading-relaxed">
-                Access your published examination scorecard and performance feedback using your student credentials.
+                Access your published examination scorecard and diagnostic feedback using your Student Reference Number and Private Result Access Code.
               </CardDescription>
             </CardHeader>
             <CardContent className="pt-2">
@@ -91,11 +105,11 @@ export default function HomePage() {
               </div>
               <CardTitle className="text-lg text-[#05192F]">Instructor Workspace</CardTitle>
               <CardDescription className="text-xs leading-relaxed">
-                Manage examinations, review student submissions, evaluate practical work, and publish results.
+                Sign in to create examination sessions, generate student invitation links, grade responses, and publish results.
               </CardDescription>
             </CardHeader>
             <CardContent className="pt-2">
-              <Link href="/instructor/submissions" prefetch={false}>
+              <Link href="/instructor/sessions" prefetch={false}>
                 <Button variant="outline" className="w-full gap-2 border-gray-300 text-gray-800 hover:bg-gray-100 text-xs font-semibold">
                   Instructor Workspace <ArrowRight className="w-3.5 h-3.5" />
                 </Button>
@@ -104,29 +118,29 @@ export default function HomePage() {
           </Card>
         </div>
 
-        {/* Core Principles */}
+        {/* Institutional Guarantees */}
         <div className="grid sm:grid-cols-3 gap-6 pt-8 border-t border-gray-200 text-center">
           <div className="flex flex-col items-center">
             <ShieldCheck className="w-6 h-6 text-[#FF5800] mb-2" />
-            <h4 className="font-semibold text-gray-900 text-sm">Curriculum-Based Questions</h4>
-            <p className="text-xs text-gray-500 mt-1">Assessments are aligned with the topics taught in the learning programme.</p>
+            <h4 className="font-semibold text-gray-900 text-sm">Controlled Session Access</h4>
+            <p className="text-xs text-gray-500 mt-1">Assessments open strictly through instructor-issued invitation links and session access codes.</p>
           </div>
           <div className="flex flex-col items-center">
-            <Layers className="w-6 h-6 text-[#005075] mb-2" />
-            <h4 className="font-semibold text-gray-900 text-sm">Multiple Question Formats</h4>
-            <p className="text-xs text-gray-500 mt-1">Evaluate knowledge through objective questions, code analysis, and practical challenges.</p>
+            <KeyRound className="w-6 h-6 text-[#005075] mb-2" />
+            <h4 className="font-semibold text-gray-900 text-sm">Private Result Verification</h4>
+            <p className="text-xs text-gray-500 mt-1">Published results remain protected behind student reference numbers and private access codes.</p>
           </div>
           <div className="flex flex-col items-center">
             <CheckCircle2 className="w-6 h-6 text-[#05192F] mb-2" />
-            <h4 className="font-semibold text-gray-900 text-sm">Structured Evaluation</h4>
-            <p className="text-xs text-gray-500 mt-1">Combine automatic objective scoring with instructor-reviewed practical assessments.</p>
+            <h4 className="font-semibold text-gray-900 text-sm">Instructor-Reviewed Grading</h4>
+            <p className="text-xs text-gray-500 mt-1">Combines objective evaluation with instructor rubric review before official publication.</p>
           </div>
         </div>
       </main>
 
       {/* Footer */}
       <footer className="border-t border-gray-200 bg-white py-6 text-center text-xs text-gray-500">
-        Code Impact &copy; 2026. All rights reserved.
+        Code Impact Academy &copy; 2026. All rights reserved.
       </footer>
     </div>
   );

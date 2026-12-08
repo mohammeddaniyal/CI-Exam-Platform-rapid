@@ -164,6 +164,18 @@ export async function POST(request: Request) {
             criteria: q.criterionResults,
             feedback: submission.practicalGrades?.[q.questionId]?.feedback,
           })) || [],
+      descriptiveResults:
+        report?.questionResults
+          ?.filter((q: any) => q.type === 'descriptive')
+          ?.map((q: any) => ({
+            questionId: q.questionId,
+            topic: q.topic,
+            concept: q.concept,
+            marksAvailable: q.marksAvailable,
+            marksAwarded: q.marksAwarded,
+            criteria: q.criterionResults,
+            feedback: submission.practicalGrades?.[q.questionId]?.feedback,
+          })) || [],
     };
 
     const response = NextResponse.json({

@@ -65,7 +65,7 @@ function InstructorLoginForm() {
           Instructor Portal Access
         </CardTitle>
         <CardDescription className="text-slate-300 text-xs leading-relaxed">
-          Authorized instructors only. Enter the server-configured Instructor Access Key to review candidate code submissions, grade rubrics, and publish results.
+          Authorized instructors only (Mohammed Daniyal / Sachin Sharma). Enter your personal Instructor Access Key to manage examination sessions, review submissions, grade rubrics, and publish results.
         </CardDescription>
       </CardHeader>
 
@@ -139,12 +139,12 @@ function InstructorLoginForm() {
 export default function InstructorLoginPage() {
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
-      <header className="border-b border-gray-200 bg-white">
+      <header className="bg-[#0A1A2B] border-b border-[#18314E] text-white">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link href="/">
-            <CodeImpactLogo size="md" />
+            <CodeImpactLogo size="md" theme="dark" />
           </Link>
-          <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-slate-100 text-[#05192F] border border-slate-200">
+          <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-white/10 text-slate-100 border border-white/15">
             Protected Workspace
           </span>
         </div>

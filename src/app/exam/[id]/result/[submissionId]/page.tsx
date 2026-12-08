@@ -136,10 +136,12 @@ export default function ExamResultPage({
   if (!isPublished) {
     return (
       <div className="min-h-screen flex flex-col bg-[#FAFAFA]">
-        <header className="border-b border-gray-200 bg-white py-4 px-6">
+        <header className="bg-[#0A1A2B] border-b border-[#18314E] text-white py-3.5 px-6">
           <div className="max-w-4xl mx-auto flex items-center justify-between">
-            <CodeImpactLogo size="md" />
-            <Badge variant="warning">Under Evaluation</Badge>
+            <CodeImpactLogo size="md" theme="dark" />
+            <Badge variant="warning" className="bg-amber-400/20 text-amber-200 border-amber-300/40">
+              Under Evaluation
+            </Badge>
           </div>
         </header>
 
@@ -189,10 +191,10 @@ export default function ExamResultPage({
               <div className="text-left bg-blue-50 border border-blue-200 rounded-xl p-4 text-xs text-blue-900 space-y-1.5">
                 <div className="font-bold flex items-center gap-1.5 text-blue-950">
                   <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
-                  Instructor Practical Review in Progress
+                  Instructor Rubric Review in Progress
                 </div>
                 <p className="text-blue-800 leading-relaxed text-[11.5px]">
-                  Practical coding challenges require rigorous manual rubric evaluation by your instructor. Official scores, section breakdowns, and performance reports are published only after all practical components have been evaluated.
+                  Written descriptive responses and practical challenges require rigorous manual rubric evaluation by your instructor. Official scores, section breakdowns, and performance reports are published only after all manual components have been evaluated.
                 </p>
               </div>
 
@@ -227,10 +229,12 @@ export default function ExamResultPage({
   // 2. PUBLISHED RESULT VIEW: Official, finalized results
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA]">
-      <header className="border-b border-gray-200 bg-white py-4 px-6">
+      <header className="bg-[#0A1A2B] border-b border-[#18314E] text-white py-3.5 px-6">
         <div className="max-w-4xl mx-auto flex items-center justify-between">
-          <CodeImpactLogo size="md" />
-          <Badge variant="success">Published & Verified</Badge>
+          <CodeImpactLogo size="md" theme="dark" />
+          <Badge variant="success" className="bg-emerald-500/20 text-emerald-200 border-emerald-400/40">
+            Published & Verified
+          </Badge>
         </div>
       </header>
 

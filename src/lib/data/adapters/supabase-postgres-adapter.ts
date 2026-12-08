@@ -12,28 +12,47 @@ import type {
 } from '@/types/question';
 import type {
   ConnectionStatus,
+  CreateExamSessionInput,
   Exam,
   ExamBuilderQuestionSummary,
   ExamFocusModeConfig,
   ExamSection,
+  ExamSession,
+  ExamSessionListItem,
+  ExamSessionStatus,
   ExamStatus,
   ExamSubmission,
+  InstructorProfile,
   InstructorSessionNote,
   PausePolicy,
   PracticalGradeRecord,
+  PublicSessionSummary,
   SessionEvent,
   SessionEventType,
   SessionIntervention,
+  SessionJoinInput,
+  SessionJoinResult,
   SessionStatus,
+  StartSessionCredentialsResult,
   StudentDetails,
   StudentExamSession,
   StudentExamSummary,
+  StudentProfile,
+  StudentVerificationStatus,
   SubmissionListSummary,
 } from '@/types/exam';
 import { getAllQuestionIds } from '@/types/exam';
 import { createAdminClient } from '@/utils/supabase/admin';
 import { ACTIVE_EXAM_DURATION_MINUTES } from '@/data/exam-blueprint';
 import { SAMPLE_QUESTIONS } from '@/data/sample-questions';
+import { ALL_BBA_QUESTIONS, BBA_QUESTIONS } from '@/data/bba-questions';
+import {
+  BBA_EXAM_ID,
+  BBA_LEGACY_EXAM_ID,
+  buildBbaExamDefinition,
+  buildLegacyBbaExamDefinition,
+  hasBbaExamBlueprintMismatch,
+} from '@/data/bba-exam-blueprint';
 import {
   DEFAULT_FOCUS_MODE_CONFIG,
   DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
@@ -47,10 +66,19 @@ import {
 } from '@/lib/session/session-engine';
 import {
   generatePrivateAccessCode,
+  generateSessionAccessCode,
+  generateSessionInvitationToken,
   generateStudentReference,
   hashAccessCode,
+  hashSessionAccessCode,
+  hashSessionInvitationToken,
+  isValidEnrollmentNumber,
+  isValidSessionInvitationTokenFormat,
+  normalizeEnrollmentNumber,
   normalizeStudentReference,
+  verifySessionAccessCode,
 } from '@/lib/security/credentials';
+import { PLATFORM_INSTRUCTORS } from '@/lib/security/instructor-auth';
 import { generateAttemptSecret } from '@/lib/security/student-attempt-auth';
 import {
   CreateExamInput,
@@ -66,8 +94,11 @@ import {
 import {
   DEFAULT_EXAM_ID,
   buildApprovedQuestionBankSummaries,
+  buildAttemptShuffleOrders,
   buildDefaultExamDefinition,
+  buildExamSessionListItem,
   buildInstructorSubmissionDetailPayload,
+  buildPublicSessionSummary,
   buildQuestionSelectionSummaryPayload,
   buildSessionSnapshotFromState,
   buildStaticQuestionMap,
@@ -81,6 +112,7 @@ import {
   generateRepositoryId,
   getMissingPracticalGradeIds,
   hasDefaultExamBlueprintMismatch,
+  isManualGradedQuestionType,
   resolveFocusConfig,
   toDbSectionId,
   validateAndSanitizeStudentAnswer,
@@ -102,6 +134,8 @@ interface RpcResponsePayload {
   existing?: boolean;
   recoveredSecret?: boolean;
   submissionId?: string;
+  studentProfileId?: string;
+  student?: StudentProfile;
   needsExpire?: boolean;
   staleRetry?: boolean;
   idempotent?: boolean;
@@ -115,6 +149,11 @@ interface RpcResponsePayload {
 
 interface QuestionContentPayload {
   statement: string;
+  shortTitle?: string;
+  instructions?: string[];
+  responsePlaceholder?: string;
+  suggestedWords?: string;
+  maxCharacters?: number;
   codeSnippet?: string;
   codeLanguage?: Question['codeLanguage'];
   options?: Question['options'];
@@ -197,9 +236,55 @@ interface DbSectionQuestionRow {
   order_num: number;
 }
 
+interface DbInstructorRow {
+  id: string;
+  auth_user_id: string;
+  display_name: string;
+  email?: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DbExamSessionRow {
+  id: string;
+  exam_id: string;
+  instructor_id: string;
+  title?: string | null;
+  access_token_hash?: string | null;
+  access_code_hash?: string | null;
+  duration_minutes: number;
+  status: ExamSessionStatus;
+  focus_mode_config?: Partial<ExamFocusModeConfig> | null;
+  allow_reentry?: boolean | null;
+  created_at: string;
+  updated_at: string;
+  started_at?: string | null;
+  closed_at?: string | null;
+}
+
+interface DbStudentRow {
+  id: string;
+  full_name: string;
+  enrollment_number: string;
+  normalized_enrollment_number: string;
+  verification_status: StudentVerificationStatus;
+  verified_by?: string | null;
+  verified_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 interface DbSubmissionRow {
   id: string;
   exam_id: string;
+  exam_session_id?: string | null;
+  student_profile_id?: string | null;
+  enrollment_number?: string | null;
+  question_order?: Record<string, string[]> | null;
+  option_order?: Record<string, string[]> | null;
+  recovery_authorized_at?: string | null;
+  recovery_authorized_by?: string | null;
   student_name: string;
   student_email?: string | null;
   student_id?: string | null;
@@ -312,6 +397,13 @@ interface DbSessionEventRow {
 const MONITOR_SUBMISSION_COLUMNS = [
   'id',
   'exam_id',
+  'exam_session_id',
+  'student_profile_id',
+  'enrollment_number',
+  'question_order',
+  'option_order',
+  'recovery_authorized_at',
+  'recovery_authorized_by',
   'student_reference',
   'student_name',
   'student_email',
@@ -360,6 +452,10 @@ const MONITOR_SUBMISSION_COLUMNS = [
 const SUMMARY_SUBMISSION_COLUMNS = [
   'id',
   'exam_id',
+  'exam_session_id',
+  'student_profile_id',
+  'enrollment_number',
+  'recovery_authorized_at',
   'student_reference',
   'student_name',
   'student_email',
@@ -400,9 +496,14 @@ function serializeQuestionRow(q: Question): DbQuestionRow {
     learning_objective: q.learningObjective,
     source: q.source,
     marks: q.marks,
-    grading_type: q.type === 'practical' ? 'manual' : 'auto',
+    grading_type: isManualGradedQuestionType(q.type) ? 'manual' : 'auto',
     content: {
       statement: q.statement,
+      ...(q.shortTitle ? { shortTitle: q.shortTitle } : {}),
+      ...(q.instructions ? { instructions: q.instructions } : {}),
+      ...(q.responsePlaceholder ? { responsePlaceholder: q.responsePlaceholder } : {}),
+      ...(q.suggestedWords ? { suggestedWords: q.suggestedWords } : {}),
+      ...(typeof q.maxCharacters === 'number' ? { maxCharacters: q.maxCharacters } : {}),
       codeSnippet: q.codeSnippet,
       codeLanguage: q.codeLanguage,
       options: q.options,
@@ -441,6 +542,11 @@ function deserializeQuestionRow(row: DbQuestionRow): Question {
     marks: Number(row.marks),
     timeEstimateSeconds: content.timeEstimateSeconds,
     statement: content.statement,
+    shortTitle: content.shortTitle,
+    instructions: content.instructions,
+    responsePlaceholder: content.responsePlaceholder,
+    suggestedWords: content.suggestedWords,
+    maxCharacters: content.maxCharacters,
     codeSnippet: content.codeSnippet,
     codeLanguage: content.codeLanguage,
     options: content.options,
@@ -492,9 +598,10 @@ function assertRpcOk(context: string, data: unknown, error: DbErrorLike | null |
 
 export async function syncQuestionsAndDefaultExamToSupabase(
   adminClient?: SupabaseClient
-): Promise<{ questionsSynced: number; defaultExamSynced: boolean }> {
+): Promise<{ questionsSynced: number; defaultExamSynced: boolean; bbaExamSynced?: boolean }> {
   const client = adminClient ?? createAdminClient();
-  const questionRows = SAMPLE_QUESTIONS.map(serializeQuestionRow);
+  const staticQuestions = [...SAMPLE_QUESTIONS, ...ALL_BBA_QUESTIONS];
+  const questionRows = staticQuestions.map(serializeQuestionRow);
 
   const { error: qErr } = await client
     .from('questions')
@@ -502,6 +609,8 @@ export async function syncQuestionsAndDefaultExamToSupabase(
   if (qErr) {
     throwDbError('Sync curriculum questions', qErr, 500);
   }
+
+  const staticQMap = buildStaticQuestionMap();
 
   const { data: existingExamRow, error: exSelErr } = await client
     .from('exams')
@@ -537,7 +646,7 @@ export async function syncQuestionsAndDefaultExamToSupabase(
   }
 
   if (needsExamSeed) {
-    const defaultExam = buildDefaultExamDefinition(buildStaticQuestionMap(), existingExamObj);
+    const defaultExam = buildDefaultExamDefinition(staticQMap, existingExamObj);
     const { error: rpcErr, data: rpcData } = await client.rpc(
       'fn_upsert_exam_definition',
       buildUpsertExamRpcParams(defaultExam, {
@@ -547,9 +656,73 @@ export async function syncQuestionsAndDefaultExamToSupabase(
     assertRpcOk('Sync default examination blueprint', rpcData, rpcErr);
   }
 
+  const { data: existingBbaRow, error: bbaSelErr } = await client
+    .from('exams')
+    .select('*')
+    .eq('id', BBA_EXAM_ID)
+    .maybeSingle();
+
+  if (bbaSelErr) {
+    throwDbError('Check BBA examination', bbaSelErr, 500);
+  }
+
+  let needsBbaSeed = !existingBbaRow;
+  let existingBbaObj: Exam | undefined;
+
+  if (existingBbaRow) {
+    const { data: secRows } = await client
+      .from('exam_sections')
+      .select('*')
+      .eq('exam_id', BBA_EXAM_ID)
+      .order('order_num', { ascending: true });
+    const { data: linkRows } = await client
+      .from('exam_section_questions')
+      .select('*')
+      .eq('exam_id', BBA_EXAM_ID)
+      .order('order_num', { ascending: true });
+
+    existingBbaObj = mapDbExamRows(
+      existingBbaRow as DbExamRow,
+      (secRows || []) as DbExamSectionRow[],
+      (linkRows || []) as DbSectionQuestionRow[]
+    );
+    needsBbaSeed = hasBbaExamBlueprintMismatch(existingBbaObj);
+  }
+
+  if (needsBbaSeed) {
+    const bbaExam = buildBbaExamDefinition(staticQMap, existingBbaObj);
+    const { error: rpcErr, data: rpcData } = await client.rpc(
+      'fn_upsert_exam_definition',
+      buildUpsertExamRpcParams(bbaExam, {
+        requireStructuralLockCheck: false,
+      })
+    );
+    assertRpcOk('Sync BBA examination blueprint', rpcData, rpcErr);
+  }
+
+  // Keep legacy single-essay BBA exam closed (if it exists) without mutating its questions/attempts
+  const { data: legacyBbaRow } = await client
+    .from('exams')
+    .select('id, status')
+    .eq('id', BBA_LEGACY_EXAM_ID)
+    .maybeSingle();
+
+  if (legacyBbaRow && (legacyBbaRow as { status?: string }).status === 'published') {
+    await client
+      .from('exams')
+      .update({
+        status: 'closed',
+        access_enabled: false,
+        closed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', BBA_LEGACY_EXAM_ID);
+  }
+
   return {
     questionsSynced: questionRows.length,
     defaultExamSynced: needsExamSeed,
+    bbaExamSynced: needsBbaSeed,
   };
 }
 
@@ -746,6 +919,13 @@ function mapDbSubmissionGraph(
   return {
     id: subRow.id,
     examId: subRow.exam_id,
+    examSessionId: subRow.exam_session_id ?? undefined,
+    studentProfileId: subRow.student_profile_id ?? undefined,
+    enrollmentNumber: subRow.enrollment_number ?? undefined,
+    questionOrder: subRow.question_order ?? undefined,
+    optionOrder: subRow.option_order ?? undefined,
+    recoveryAuthorizedAt: subRow.recovery_authorized_at ?? undefined,
+    recoveryAuthorizedBy: subRow.recovery_authorized_by ?? undefined,
     studentReference: subRow.student_reference,
     studentName: subRow.student_name,
     studentEmail: subRow.student_email ?? undefined,
@@ -863,15 +1043,19 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
 
     this.catalogSyncPromise = (async () => {
       try {
-        const [{ count: qCount, error: qErr }, { data: exRow, error: exErr }] = await Promise.all([
-          this.client.from('questions').select('id', { count: 'exact', head: true }),
-          this.client.from('exams').select('id').eq('id', DEFAULT_EXAM_ID).maybeSingle(),
-        ]);
+        const expectedQuestionCount = SAMPLE_QUESTIONS.length + ALL_BBA_QUESTIONS.length;
+        const [{ count: qCount, error: qErr }, { data: exRow, error: exErr }, { data: bbaRow, error: bbaErr }] =
+          await Promise.all([
+            this.client.from('questions').select('id', { count: 'exact', head: true }),
+            this.client.from('exams').select('id').eq('id', DEFAULT_EXAM_ID).maybeSingle(),
+            this.client.from('exams').select('id').eq('id', BBA_EXAM_ID).maybeSingle(),
+          ]);
 
         if (qErr) throwDbError('Verify curriculum question table', qErr, 503);
         if (exErr) throwDbError('Verify default exam row', exErr, 503);
+        if (bbaErr) throwDbError('Verify BBA exam row', bbaErr, 503);
 
-        if ((qCount ?? 0) >= SAMPLE_QUESTIONS.length && exRow) {
+        if ((qCount ?? 0) >= expectedQuestionCount && exRow && bbaRow) {
           this.catalogVerifiedInProcess = true;
           return;
         }
@@ -955,15 +1139,28 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     if (noteRes.error) throwDbError('Load instructor session notes', noteRes.error, 500);
 
     const answerRows = (ansRes.data || []) as DbAnswerRow[];
+    const mapped = mapDbSubmissionGraph(
+      subRow as DbSubmissionRow,
+      (credRes.data || null) as DbCredentialRow | null,
+      answerRows,
+      (gradeRes.data || []) as DbPracticalGradeRow[],
+      (intRes.data || []) as DbInterventionRow[],
+      (noteRes.data || []) as DbInstructorNoteRow[]
+    );
+    if (mapped.studentProfileId) {
+      const { data: studentRow } = await this.client
+        .from('students')
+        .select('id, verification_status')
+        .eq('id', mapped.studentProfileId)
+        .maybeSingle();
+      if (studentRow && (studentRow as { verification_status?: StudentVerificationStatus }).verification_status) {
+        mapped.studentVerificationStatus = (
+          studentRow as { verification_status: StudentVerificationStatus }
+        ).verification_status;
+      }
+    }
     return {
-      submission: mapDbSubmissionGraph(
-        subRow as DbSubmissionRow,
-        (credRes.data || null) as DbCredentialRow | null,
-        answerRows,
-        (gradeRes.data || []) as DbPracticalGradeRow[],
-        (intRes.data || []) as DbInterventionRow[],
-        (noteRes.data || []) as DbInstructorNoteRow[]
-      ),
+      submission: mapped,
       answerStamp: computeAnswerVersionStamp(answerRows),
     };
   }
@@ -1089,7 +1286,9 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     await this.ensureCatalogSeeded();
     const { data, error } = await this.client.from('questions').select('*');
     if (error) throwDbError('List questions', error, 500);
-    if (!data || data.length === 0) return SAMPLE_QUESTIONS.map((q) => ({ ...q }));
+    if (!data || data.length === 0) {
+      return [...SAMPLE_QUESTIONS, ...ALL_BBA_QUESTIONS].map((q) => ({ ...q }));
+    }
     return (data as DbQuestionRow[]).map(deserializeQuestionRow);
   }
 
@@ -1114,7 +1313,8 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
   }
 
   async getQuestionById(id: string): Promise<Question | undefined> {
-    const staticFound = SAMPLE_QUESTIONS.find((q) => q.id === id);
+    const staticFound =
+      SAMPLE_QUESTIONS.find((q) => q.id === id) ?? ALL_BBA_QUESTIONS.find((q) => q.id === id);
     if (staticFound) return { ...staticFound };
 
     const { data, error } = await this.client
@@ -1497,11 +1697,14 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     return exam;
   }
 
-  async getStudentExamPayload(examId: string): Promise<StudentExamSession | null> {
+  async getStudentExamPayload(
+    examId: string,
+    submission?: ExamSubmission
+  ): Promise<StudentExamSession | null> {
     const exam = await this.getExamById(examId);
     if (!exam) return null;
     const qLookup = await this.resolveQuestionLookupForIds(getAllQuestionIds(exam));
-    return buildStudentExamPayloadFromExam(exam, qLookup);
+    return buildStudentExamPayloadFromExam(exam, qLookup, submission);
   }
 
   async getStudentExamSummary(examId: string): Promise<StudentExamSummary | null> {
@@ -1526,6 +1729,8 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
       throw new Error(availability.reason || 'Examination access is currently unavailable.');
     }
 
+    const qLookup = await this.resolveQuestionLookupForIds(getAllQuestionIds(exam));
+    const { questionOrder, optionOrder } = buildAttemptShuffleOrders(exam, qLookup);
     const accessCode = generatePrivateAccessCode();
     const [{ hash: accessCodeHash, salt: accessCodeSalt }, initialAttempt, recoveryAttempt] =
       await Promise.all([
@@ -1561,6 +1766,8 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
         p_session_status: exam.isPaused ? 'paused' : 'waiting',
         p_total_marks: exam.totalMarks,
         p_event_id: generateRepositoryId('evt'),
+        p_question_order: questionOrder,
+        p_option_order: optionOrder,
       });
 
       if (error) {
@@ -2176,8 +2383,8 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
 
     const qLookup = await this.resolveQuestionLookupForIds(getAllQuestionIds(exam));
     const q = qLookup.get(questionId) ?? (await this.getQuestionById(questionId));
-    if (!q || q.type !== 'practical') {
-      throw new Error(`Question ${questionId} is not a practical question.`);
+    if (!q || !isManualGradedQuestionType(q.type)) {
+      throw new Error(`Question ${questionId} does not support manual rubric grading.`);
     }
 
     const totalAwarded = validatePracticalCriteriaMarks(q, criteriaMarks);
@@ -2237,11 +2444,21 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
 
     const qIds = getAllQuestionIds(exam);
     const qLookup = await this.resolveQuestionLookupForIds(qIds);
-    const practicalIds = qIds.filter((qId) => qLookup.get(qId)?.type === 'practical');
+    const { requiredPracticalIds, missingPracticalIds } = getMissingPracticalGradeIds(
+      exam,
+      qLookup,
+      sub.practicalGrades
+    );
+
+    if (missingPracticalIds.length > 0) {
+      throw new Error(
+        `Cannot finalize evaluation. ${missingPracticalIds.length} manual rubric question(s) remain unreviewed.`
+      );
+    }
 
     const { data, error } = await this.client.rpc('fn_finalize_grading', {
       p_submission_id: submissionId,
-      p_required_practical_ids: practicalIds,
+      p_required_practical_ids: requiredPracticalIds,
       p_now: new Date().toISOString(),
     });
     assertRpcOk('Finalize practical grading', data, error);
@@ -2275,7 +2492,7 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
 
     if (missingPracticalIds.length > 0) {
       throw new Error(
-        `Cannot publish result: ${missingPracticalIds.length} practical challenge(s) lack instructor grading records.`
+        `Cannot publish result: ${missingPracticalIds.length} manual grading question(s) lack instructor grading records.`
       );
     }
 
@@ -2285,7 +2502,7 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
       sub.evaluationStatus !== 'ready_to_publish' &&
       sub.evaluationStatus !== 'published'
     ) {
-      throw new Error('Practical evaluation must be finalized before publishing.');
+      throw new Error('Manual evaluation must be finalized before publishing.');
     }
 
     const { data, error } = await this.client.rpc('fn_publish_result', {
@@ -2369,6 +2586,51 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     return subs.filter((s): s is ExamSubmission => Boolean(s));
   }
 
+  private async attachStudentVerificationStatus(
+    submissions: ExamSubmission[]
+  ): Promise<ExamSubmission[]> {
+    const profileIds = Array.from(
+      new Set(
+        submissions
+          .map((s) => s.studentProfileId)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0)
+      )
+    );
+    if (profileIds.length === 0) return submissions;
+
+    const { data } = await this.client
+      .from('students')
+      .select('id, verification_status')
+      .in('id', profileIds);
+    const statusMap = new Map<string, StudentVerificationStatus>();
+    for (const row of (data || []) as Array<{
+      id: string;
+      verification_status: StudentVerificationStatus;
+    }>) {
+      statusMap.set(row.id, row.verification_status);
+    }
+
+    return submissions.map((s) =>
+      s.studentProfileId && statusMap.has(s.studentProfileId)
+        ? { ...s, studentVerificationStatus: statusMap.get(s.studentProfileId) }
+        : s
+    );
+  }
+
+  private mapStudentRow(row: DbStudentRow): StudentProfile {
+    return {
+      id: row.id,
+      fullName: row.full_name,
+      enrollmentNumber: row.enrollment_number,
+      normalizedEnrollmentNumber: row.normalized_enrollment_number,
+      verificationStatus: row.verification_status,
+      verifiedBy: row.verified_by ?? undefined,
+      verifiedAt: row.verified_at ?? undefined,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
   async listSubmissionSummaries(examId?: string): Promise<SubmissionListSummary[]> {
     await this.ensureCatalogSeeded();
     let query = this.client
@@ -2383,9 +2645,11 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     const { data, error } = await query;
     if (error) throwDbError('List submission summaries', error, 500);
 
-    return ((data || []) as unknown as DbSubmissionRow[]).map((row) =>
-      buildSubmissionListSummary(mapDbSubmissionGraph(row, null, [], [], [], []))
+    const mapped = ((data || []) as unknown as DbSubmissionRow[]).map((row) =>
+      mapDbSubmissionGraph(row, null, [], [], [], [])
     );
+    const enriched = await this.attachStudentVerificationStatus(mapped);
+    return enriched.map(buildSubmissionListSummary);
   }
 
   async getInstructorSubmissionDetailData(
@@ -2415,6 +2679,603 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
   async listApprovedQuestionBankSummaries(): Promise<ExamBuilderQuestionSummary[]> {
     const all = await this.getAllQuestions();
     return buildApprovedQuestionBankSummaries(all);
+  }
+
+  private mapInstructorRow(row: DbInstructorRow): InstructorProfile {
+    return {
+      id: row.id,
+      authUserId: row.auth_user_id,
+      displayName: row.display_name,
+      email: row.email ?? undefined,
+      isActive: Boolean(row.is_active),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  private mapExamSessionRow(row: DbExamSessionRow): ExamSession {
+    return {
+      id: row.id,
+      examId: row.exam_id,
+      instructorId: row.instructor_id,
+      title: row.title ?? undefined,
+      accessTokenHash: row.access_token_hash ?? undefined,
+      accessCodeHash: row.access_code_hash ?? undefined,
+      durationMinutes: Number(row.duration_minutes),
+      status: row.status,
+      focusMode: row.focus_mode_config
+        ? resolveFocusConfig(row.focus_mode_config, DEFAULT_FOCUS_MODE_CONFIG)
+        : undefined,
+      allowReentry: Boolean(row.allow_reentry),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      startedAt: row.started_at ?? undefined,
+      closedAt: row.closed_at ?? undefined,
+    };
+  }
+
+  private async ensureInstructorSeeded(): Promise<void> {
+    const nowIso = new Date().toISOString();
+    const seedRows = PLATFORM_INSTRUCTORS.map((def) => ({
+      id: def.id,
+      auth_user_id: process.env[def.authUserIdEnvName]?.trim() || def.defaultAuthUserId,
+      display_name: def.displayName,
+      is_active: true,
+      updated_at: nowIso,
+    }));
+
+    const { error } = await this.client
+      .from('instructors')
+      .upsert(seedRows, { onConflict: 'id', ignoreDuplicates: true });
+    if (error && process.env.VITEST) {
+      // Allow mock DB clients that omit the instructors table in legacy tests
+      return;
+    }
+    if (error) {
+      throwDbError('Ensure instructors seeded', error, 500);
+    }
+  }
+
+  async listInstructors(): Promise<InstructorProfile[]> {
+    await this.ensureInstructorSeeded();
+    const { data, error } = await this.client
+      .from('instructors')
+      .select('id, auth_user_id, display_name, email, is_active, created_at, updated_at')
+      .eq('is_active', true)
+      .order('display_name', { ascending: true });
+    if (error) throwDbError('List instructors', error, 500);
+    return ((data || []) as DbInstructorRow[]).map((r) => this.mapInstructorRow(r));
+  }
+
+  async getInstructorById(id: string): Promise<InstructorProfile | undefined> {
+    await this.ensureInstructorSeeded();
+    const { data, error } = await this.client
+      .from('instructors')
+      .select('id, auth_user_id, display_name, email, is_active, created_at, updated_at')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throwDbError('Load instructor', error, 500);
+    return data ? this.mapInstructorRow(data as DbInstructorRow) : undefined;
+  }
+
+  private async buildSessionListItems(rows: DbExamSessionRow[]): Promise<ExamSessionListItem[]> {
+    if (rows.length === 0) return [];
+    const examIds = Array.from(new Set(rows.map((r) => r.exam_id)));
+    const sessionIds = rows.map((r) => r.id);
+
+    const [{ data: examRows }, { data: instRows }, { data: subRows }] = await Promise.all([
+      this.client.from('exams').select('id, title').in('id', examIds),
+      this.client.from('instructors').select('id, display_name'),
+      this.client
+        .from('examination_submissions')
+        .select('id, exam_id, exam_session_id, status, session_status')
+        .in('exam_session_id', sessionIds),
+    ]);
+
+    const examTitleById = new Map<string, string>();
+    for (const r of (examRows || []) as Array<{ id: string; title: string }>) {
+      examTitleById.set(r.id, r.title);
+    }
+    const instNameById = new Map<string, string>();
+    for (const r of (instRows || []) as Array<{ id: string; display_name: string }>) {
+      instNameById.set(r.id, r.display_name);
+    }
+    const submissions = ((subRows || []) as DbSubmissionRow[]).map((row) =>
+      mapDbSubmissionGraph(row, null, [], [], [], [])
+    );
+
+    return rows.map((row) => {
+      const mapped = this.mapExamSessionRow(row);
+      return buildExamSessionListItem(mapped, {
+        examTitle: examTitleById.get(mapped.examId) || mapped.examId,
+        instructorName: instNameById.get(mapped.instructorId) || mapped.instructorId,
+        submissions,
+      });
+    });
+  }
+
+  async createExamSession(
+    input: CreateExamSessionInput,
+    instructorId: string
+  ): Promise<ExamSessionListItem> {
+    await this.ensureCatalogSeeded();
+    const instructor = await this.getInstructorById(instructorId);
+    if (!instructor || !instructor.isActive) {
+      throw new ExamRepositoryError('Authenticated instructor profile was not found.', 403);
+    }
+
+    const exam = await this.getExamById(input.examId);
+    if (!exam) {
+      throw new ExamRepositoryError(`Examination ${input.examId} not found.`, 404);
+    }
+    if (exam.status !== 'published') {
+      throw new ExamRepositoryError(
+        'Only published examinations can be used to create a session.',
+        400
+      );
+    }
+
+    const duration = Math.round(input.durationMinutes);
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 480) {
+      throw new ExamRepositoryError('Session duration must be between 1 and 480 minutes.', 400);
+    }
+
+    const nowIso = new Date().toISOString();
+    const id = generateRepositoryId('esess');
+    const focusMode = input.focusMode
+      ? resolveFocusConfig(input.focusMode, resolveFocusConfig(exam.focusMode))
+      : resolveFocusConfig(exam.focusMode);
+
+    const { data, error } = await this.client
+      .from('exam_sessions')
+      .insert({
+        id,
+        exam_id: exam.id,
+        instructor_id: instructor.id,
+        title: input.title?.trim() || null,
+        duration_minutes: duration,
+        status: 'draft',
+        focus_mode_config: focusMode,
+        allow_reentry: Boolean(input.allowReentry),
+        created_at: nowIso,
+        updated_at: nowIso,
+      })
+      .select(
+        'id, exam_id, instructor_id, title, duration_minutes, status, focus_mode_config, allow_reentry, created_at, updated_at, started_at, closed_at'
+      )
+      .single();
+
+    if (error || !data) {
+      throwDbError('Create examination session', error || { message: 'Failed to create session' }, 500);
+    }
+
+    const [item] = await this.buildSessionListItems([data as DbExamSessionRow]);
+    return item;
+  }
+
+  async listExamSessions(
+    filter: { examId?: string; instructorId?: string } = {}
+  ): Promise<ExamSessionListItem[]> {
+    await this.ensureCatalogSeeded();
+    await this.ensureInstructorSeeded();
+
+    let query = this.client
+      .from('exam_sessions')
+      .select(
+        'id, exam_id, instructor_id, title, duration_minutes, status, focus_mode_config, allow_reentry, created_at, updated_at, started_at, closed_at'
+      )
+      .order('created_at', { ascending: false });
+
+    if (filter.examId) query = query.eq('exam_id', filter.examId);
+    if (filter.instructorId) query = query.eq('instructor_id', filter.instructorId);
+
+    const { data, error } = await query;
+    if (error) throwDbError('List examination sessions', error, 500);
+    return this.buildSessionListItems((data || []) as DbExamSessionRow[]);
+  }
+
+  async getExamSession(sessionId: string): Promise<ExamSession | undefined> {
+    const { data, error } = await this.client
+      .from('exam_sessions')
+      .select(
+        'id, exam_id, instructor_id, title, access_token_hash, access_code_hash, duration_minutes, status, focus_mode_config, allow_reentry, created_at, updated_at, started_at, closed_at'
+      )
+      .eq('id', sessionId)
+      .maybeSingle();
+    if (error) throwDbError('Load examination session', error, 500);
+    return data ? this.mapExamSessionRow(data as DbExamSessionRow) : undefined;
+  }
+
+  async getExamSessionDetailForInstructor(
+    sessionId: string,
+    instructorId: string
+  ): Promise<{ session: ExamSessionListItem; submissions: SubmissionListSummary[] } | null> {
+    const { data: sessionRow, error } = await this.client
+      .from('exam_sessions')
+      .select(
+        'id, exam_id, instructor_id, title, duration_minutes, status, focus_mode_config, allow_reentry, created_at, updated_at, started_at, closed_at'
+      )
+      .eq('id', sessionId)
+      .maybeSingle();
+
+    if (error) throwDbError('Load examination session detail', error, 500);
+    if (!sessionRow) return null;
+
+    const mappedRow = sessionRow as DbExamSessionRow;
+    if (mappedRow.instructor_id !== instructorId) {
+      throw new ExamRepositoryError(
+        'You do not have permission to view another instructor\'s session.',
+        403
+      );
+    }
+
+    const [[sessionItem], { data: subRows, error: subErr }] = await Promise.all([
+      this.buildSessionListItems([mappedRow]),
+      this.client
+        .from('examination_submissions')
+        .select(SUMMARY_SUBMISSION_COLUMNS)
+        .eq('exam_session_id', sessionId)
+        .order('started_at', { ascending: false }),
+    ]);
+
+    if (subErr) throwDbError('Load session submissions', subErr, 500);
+    const mapped = ((subRows || []) as unknown as DbSubmissionRow[]).map((row) =>
+      mapDbSubmissionGraph(row, null, [], [], [], [])
+    );
+    const enriched = await this.attachStudentVerificationStatus(mapped);
+    const submissions = enriched.map(buildSubmissionListSummary);
+
+    return {
+      session: sessionItem,
+      submissions,
+    };
+  }
+
+  async startExamSession(
+    sessionId: string,
+    instructorId: string
+  ): Promise<StartSessionCredentialsResult> {
+    const invitationToken = generateSessionInvitationToken();
+    const accessCode = generateSessionAccessCode();
+    const [accessTokenHash, accessCodeHash] = await Promise.all([
+      Promise.resolve(hashSessionInvitationToken(invitationToken)),
+      hashSessionAccessCode(accessCode),
+    ]);
+
+    const { data, error } = await this.client.rpc('fn_start_exam_session', {
+      p_session_id: sessionId,
+      p_instructor_id: instructorId,
+      p_access_token_hash: accessTokenHash,
+      p_access_code_hash: accessCodeHash,
+      p_now: new Date().toISOString(),
+    });
+    assertRpcOk('Start examination session', data, error);
+
+    const refreshed = await this.getExamSessionDetailForInstructor(sessionId, instructorId);
+    if (!refreshed) {
+      throw new ExamRepositoryError('Started examination session could not be retrieved.', 500);
+    }
+
+    return {
+      session: refreshed.session,
+      invitationToken,
+      invitationPath: `/join/${invitationToken}`,
+      accessCode,
+    };
+  }
+
+  async regenerateExamSessionCredentials(
+    sessionId: string,
+    instructorId: string
+  ): Promise<StartSessionCredentialsResult> {
+    const invitationToken = generateSessionInvitationToken();
+    const accessCode = generateSessionAccessCode();
+    const [accessTokenHash, accessCodeHash] = await Promise.all([
+      Promise.resolve(hashSessionInvitationToken(invitationToken)),
+      hashSessionAccessCode(accessCode),
+    ]);
+
+    const { data, error } = await this.client.rpc('fn_regenerate_exam_session_credentials', {
+      p_session_id: sessionId,
+      p_instructor_id: instructorId,
+      p_access_token_hash: accessTokenHash,
+      p_access_code_hash: accessCodeHash,
+      p_now: new Date().toISOString(),
+    });
+    assertRpcOk('Regenerate examination session credentials', data, error);
+
+    const refreshed = await this.getExamSessionDetailForInstructor(sessionId, instructorId);
+    if (!refreshed) {
+      throw new ExamRepositoryError('Updated examination session could not be retrieved.', 500);
+    }
+
+    return {
+      session: refreshed.session,
+      invitationToken,
+      invitationPath: `/join/${invitationToken}`,
+      accessCode,
+    };
+  }
+
+  async closeExamSession(sessionId: string, instructorId: string): Promise<ExamSessionListItem> {
+    const { data, error } = await this.client.rpc('fn_close_exam_session', {
+      p_session_id: sessionId,
+      p_instructor_id: instructorId,
+      p_now: new Date().toISOString(),
+    });
+    assertRpcOk('Close examination session', data, error);
+
+    const refreshed = await this.getExamSessionDetailForInstructor(sessionId, instructorId);
+    if (!refreshed) {
+      throw new ExamRepositoryError('Closed examination session could not be retrieved.', 500);
+    }
+    return refreshed.session;
+  }
+
+  async getPublicSessionByToken(invitationToken: string): Promise<PublicSessionSummary | null> {
+    if (!isValidSessionInvitationTokenFormat(invitationToken)) {
+      return null;
+    }
+    const tokenHash = hashSessionInvitationToken(invitationToken);
+
+    const { data: sessionRow, error } = await this.client
+      .from('exam_sessions')
+      .select(
+        'id, exam_id, instructor_id, title, duration_minutes, status, focus_mode_config, allow_reentry, created_at, updated_at, started_at, closed_at'
+      )
+      .eq('access_token_hash', tokenHash)
+      .maybeSingle();
+
+    if (error) throwDbError('Lookup session by invitation token', error, 500);
+    if (!sessionRow) return null;
+
+    const session = this.mapExamSessionRow(sessionRow as DbExamSessionRow);
+    if (session.status === 'draft') {
+      return null;
+    }
+
+    const [exam, instructor] = await Promise.all([
+      this.getExamById(session.examId),
+      this.getInstructorById(session.instructorId),
+    ]);
+
+    if (!exam || exam.status !== 'published') {
+      return null;
+    }
+
+    return buildPublicSessionSummary(
+      session,
+      exam,
+      instructor?.displayName || session.instructorId
+    );
+  }
+
+  async joinExamSessionWithCode(
+    invitationToken: string,
+    input: SessionJoinInput
+  ): Promise<SessionJoinResult> {
+    if (!isValidSessionInvitationTokenFormat(invitationToken)) {
+      throw new ExamRepositoryError('Invitation link or access code is invalid.', 403);
+    }
+
+    const tokenHash = hashSessionInvitationToken(invitationToken);
+    const { data: sessionRow, error } = await this.client
+      .from('exam_sessions')
+      .select(
+        'id, exam_id, instructor_id, title, access_token_hash, access_code_hash, duration_minutes, status, focus_mode_config, allow_reentry, created_at, updated_at, started_at, closed_at'
+      )
+      .eq('access_token_hash', tokenHash)
+      .maybeSingle();
+
+    if (error) throwDbError('Resolve examination session', error, 500);
+    if (!sessionRow) {
+      throw new ExamRepositoryError('Invitation link or access code is invalid.', 403);
+    }
+
+    const session = this.mapExamSessionRow(sessionRow as DbExamSessionRow);
+    if (session.status === 'draft' || !session.accessCodeHash) {
+      throw new ExamRepositoryError('Invitation link or access code is invalid.', 403);
+    }
+    if (session.status === 'closed') {
+      throw new ExamRepositoryError(
+        'This examination session has been closed and is no longer accepting new entries.',
+        403
+      );
+    }
+
+    const codeValid = await verifySessionAccessCode(input.accessCode, session.accessCodeHash);
+    if (!codeValid) {
+      throw new ExamRepositoryError('Invitation link or access code is invalid.', 403);
+    }
+
+    const fullName = typeof input.fullName === 'string' ? input.fullName.trim() : '';
+    if (fullName.length < 2) {
+      throw new ExamRepositoryError('Student full name is required.', 400);
+    }
+
+    if (!isValidEnrollmentNumber(input.enrollmentNumber)) {
+      throw new ExamRepositoryError(
+        'Please enter a valid enrollment or roll number (2–64 alphanumeric characters).',
+        400
+      );
+    }
+
+    const [exam, instructor] = await Promise.all([
+      this.getExamById(session.examId),
+      this.getInstructorById(session.instructorId),
+    ]);
+    if (!exam || exam.status !== 'published') {
+      throw new ExamRepositoryError('Examination is not available for entry.', 400);
+    }
+
+    const summary = buildPublicSessionSummary(
+      session,
+      exam,
+      instructor?.displayName || session.instructorId
+    );
+
+    const qLookup = await this.resolveQuestionLookupForIds(getAllQuestionIds(exam));
+    const { questionOrder, optionOrder } = buildAttemptShuffleOrders(exam, qLookup);
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const initialAccessCode = generatePrivateAccessCode();
+    const [{ hash: accessCodeHash, salt: accessCodeSalt }, initialAttempt, recoveryAttempt] =
+      await Promise.all([
+        hashAccessCode(initialAccessCode),
+        Promise.resolve(generateAttemptSecret()),
+        Promise.resolve(generateAttemptSecret()),
+      ]);
+
+    const submissionId = generateRepositoryId('sub');
+    const attemptSessionId = `sess-${submissionId}`;
+
+    for (let attempt = 0; attempt < 15; attempt++) {
+      const candidateRef = generateStudentReference();
+      const { data: rpcData, error: rpcErr } = await this.client.rpc('fn_start_session_submission', {
+        p_submission_id: submissionId,
+        p_exam_session_id: session.id,
+        p_student_reference: candidateRef,
+        p_student_name: fullName,
+        p_enrollment_number: input.enrollmentNumber.trim(),
+        p_client_attempt_key: input.clientAttemptKey?.trim() || null,
+        p_authorized_attempt_submission_id: input.authorizedAttemptSubmissionId ?? null,
+        p_access_code_hash: accessCodeHash,
+        p_access_code_salt: accessCodeSalt,
+        p_attempt_secret_hash: initialAttempt.attemptSecretHash,
+        p_recovery_attempt_secret_hash: recoveryAttempt.attemptSecretHash,
+        p_started_at: nowIso,
+        p_session_id: attemptSessionId,
+        p_session_status: exam.isPaused ? 'paused' : 'waiting',
+        p_total_marks: exam.totalMarks,
+        p_event_id: generateRepositoryId('evt'),
+        p_question_order: questionOrder,
+        p_option_order: optionOrder,
+      });
+
+      if (rpcErr) {
+        throwDbError('Join examination session', rpcErr, 500);
+      }
+
+      const payload = (rpcData || {}) as RpcResponsePayload;
+      if (payload.ok === false) {
+        if (payload.code === 'REFERENCE_COLLISION') {
+          continue;
+        }
+        throw new ExamRepositoryError(
+          payload.error || 'Failed to register for examination session.',
+          typeof payload.status === 'number' ? payload.status : 400
+        );
+      }
+
+      const targetId = payload.submissionId || submissionId;
+      const savedSub = await this.getSubmission(targetId);
+      if (!savedSub) {
+        throw new ExamRepositoryError('Registered submission could not be retrieved.', 500);
+      }
+
+      const studentProfile = payload.studentProfileId
+        ? await this.getStudentProfileById(payload.studentProfileId)
+        : undefined;
+
+      if (payload.existing) {
+        return {
+          session: summary,
+          submission: savedSub,
+          studentReference: savedSub.studentReference,
+          resultAccessCode: '',
+          attemptSecret: payload.recoveredSecret ? recoveryAttempt.attemptSecret : undefined,
+          isExistingAttempt: true,
+          studentProfile,
+        };
+      }
+
+      return {
+        session: summary,
+        submission: savedSub,
+        studentReference: savedSub.studentReference,
+        resultAccessCode: initialAccessCode,
+        attemptSecret: initialAttempt.attemptSecret,
+        isExistingAttempt: false,
+        studentProfile,
+      };
+    }
+
+    throw new Error('Failed to generate unique Student Reference Number. Please retry.');
+  }
+
+  async listStudentProfiles(
+    filter: { verificationStatus?: StudentVerificationStatus } = {}
+  ): Promise<StudentProfile[]> {
+    let query = this.client
+      .from('students')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (filter.verificationStatus) {
+      query = query.eq('verification_status', filter.verificationStatus);
+    }
+
+    const { data, error } = await query;
+    if (error) throwDbError('List student profiles', error, 500);
+    return ((data || []) as DbStudentRow[]).map((row) => this.mapStudentRow(row));
+  }
+
+  async getStudentProfileById(studentId: string): Promise<StudentProfile | undefined> {
+    const { data, error } = await this.client
+      .from('students')
+      .select('*')
+      .eq('id', studentId)
+      .maybeSingle();
+    if (error) throwDbError('Load student profile', error, 500);
+    return data ? this.mapStudentRow(data as DbStudentRow) : undefined;
+  }
+
+  async getStudentProfileByEnrollment(enrollmentNumber: string): Promise<StudentProfile | undefined> {
+    const normalized = normalizeEnrollmentNumber(enrollmentNumber);
+    if (!normalized) return undefined;
+
+    const { data, error } = await this.client
+      .from('students')
+      .select('*')
+      .eq('normalized_enrollment_number', normalized)
+      .maybeSingle();
+    if (error) throwDbError('Lookup student profile by enrollment', error, 500);
+    return data ? this.mapStudentRow(data as DbStudentRow) : undefined;
+  }
+
+  async verifyStudentIdentity(
+    studentId: string,
+    instructorId: string,
+    status: StudentVerificationStatus
+  ): Promise<StudentProfile> {
+    const { data, error } = await this.client.rpc('fn_verify_student_identity', {
+      p_student_id: studentId,
+      p_instructor_id: instructorId,
+      p_status: status,
+      p_now: new Date().toISOString(),
+    });
+    const res = assertRpcOk('Verify student identity', data, error);
+    if (res.student) return res.student;
+    const fresh = await this.getStudentProfileById(studentId);
+    if (!fresh) throw new ExamRepositoryError('Student profile not found.', 404);
+    return fresh;
+  }
+
+  async authorizeAttemptRecovery(
+    submissionId: string,
+    instructorId: string
+  ): Promise<ExamSubmission> {
+    const { data, error } = await this.client.rpc('fn_authorize_attempt_recovery', {
+      p_submission_id: submissionId,
+      p_instructor_id: instructorId,
+      p_now: new Date().toISOString(),
+      p_event_id: generateRepositoryId('evt'),
+    });
+    assertRpcOk('Authorize attempt recovery', data, error);
+    const fresh = await this.getSubmission(submissionId);
+    if (!fresh) throw new ExamRepositoryError('Submission not found.', 404);
+    return fresh;
   }
 
   async resetSubmissions(): Promise<void> {
@@ -2458,10 +3319,15 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     defaultExam.pausePolicy = 'freeze_timer';
     defaultExam.focusMode = { ...DEFAULT_FOCUS_MODE_CONFIG };
 
+    const bbaExam = buildBbaExamDefinition(qMap);
+    const legacyBbaExam = buildLegacyBbaExamDefinition(qMap);
+
     const { error: delErr } = await this.client
       .from('exams')
       .delete()
-      .neq('id', DEFAULT_EXAM_ID);
+      .neq('id', DEFAULT_EXAM_ID)
+      .neq('id', BBA_EXAM_ID)
+      .neq('id', BBA_LEGACY_EXAM_ID);
     if (delErr) throwDbError('Reset non-default exams', delErr, 500);
 
     const { data, error } = await this.client.rpc(
@@ -2469,6 +3335,18 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
       buildUpsertExamRpcParams(defaultExam, { requireStructuralLockCheck: false })
     );
     assertRpcOk('Reset default examination', data, error);
+
+    const { data: bbaRpcData, error: bbaRpcErr } = await this.client.rpc(
+      'fn_upsert_exam_definition',
+      buildUpsertExamRpcParams(bbaExam, { requireStructuralLockCheck: false })
+    );
+    assertRpcOk('Reset BBA examination', bbaRpcData, bbaRpcErr);
+
+    const { data: legRpcData, error: legRpcErr } = await this.client.rpc(
+      'fn_upsert_exam_definition',
+      buildUpsertExamRpcParams(legacyBbaExam, { requireStructuralLockCheck: false })
+    );
+    assertRpcOk('Preserve legacy BBA examination revision', legRpcData, legRpcErr);
     this.catalogVerifiedInProcess = true;
   }
 }

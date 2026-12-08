@@ -6,6 +6,10 @@ module.exports = (phase) => ({
   distDir: phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next',
   reactStrictMode: true,
   outputFileTracingIncludes: {
-    '/api/reports/[submissionId]': ['./signature.png', './public/brand/logo.png'],
+    '/api/reports/[submissionId]': [
+      './signature.png',
+      './public/brand/logo.png',
+      './public/brand/logo-wordmark-navy.png',
+    ],
   },
 });

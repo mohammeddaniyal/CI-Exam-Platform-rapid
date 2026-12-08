@@ -2,6 +2,20 @@
 
 This document records the chronological development history, completed engineering milestones, bug fixes, architectural refactors, and test verification results for **Code Impact Exam**.
 
+## Temporary examinations (6–8 December 2026)
+
+Branch `feature/temporary-bba-c-bca-exams`, starting commit `8e240b1`.
+
+| Milestone / Track | Scope | Status |
+|---|---|---|
+| Milestone A (Preserved) | Sample JSON single-choice importer (`exam-bba-ai-in-business`) on file/memory adapters | Preserved intact alongside static BBA catalog (`tests/temporary-bba-bank.test.ts`). Not seeded into Supabase. |
+| BBA Integration (`exam-bba-ai-digital-skills`) | Static TS conversion of `BBA-QUESTIONS.json` (40 MCQs + 1 `descriptive` Q41 = 90 marks, 36 passing, 9 sections, 75 min), minimal `'descriptive'` support end-to-end, live DB repair (`20261208000001`), repeatable Supabase sync (`100` questions / `41` BBA) | Verified live on `CI-Exam-Portal-V1` (`cqve***hyxt`) via migrations + `db:sync:supabase`, plus automated tests in `tests/bba-exam.test.ts`. |
+| Session-Based Access & Portal Redesign | `instructors` (`Mohammed Daniyal`, `Sachin Sharma`) + `exam_sessions` schema & RPCs (`20261208000002`), per-instructor key identity mapping, `/instructor/sessions`, `/join/[invitationToken]` invite+code+enrollment flow, `/exam/[id]` gate, redesigned homepage (`Code Impact Academy`), preserved `/check-result` | Migrations applied live on `CI-Exam-Portal-V1`, RPCs verified (`404`/anon blocked), automated tests verified in `tests/session-access.test.ts`. Browser UI walk-through and personal env key provisioning (`INSTRUCTOR_KEY_DANIYAL` / `INSTRUCTOR_KEY_SACHIN`) pending. |
+| Development Demo Mode | Isolated `.data-demo/` sandbox store (`demo-esess-*` / `demo-sub-*` / `demo_*`), dev-only `POST/DELETE /api/instructor/sessions/demo` (strictly `403` in production), UI `Create Demo Session` & `DEMO` badges reusing real `/join`, taking, grading, and `/check-result` flows with zero writes to `CI-Exam-Portal-V1` | Verified via TypeScript, production build, and `tests/demo-mode.test.ts` (including zero primary-adapter writes and production `403` rejection). |
+| Final BBA Refinement (`exam-bba-ai-digital-skills-v2`) | Split Section 9 into 5 focused descriptive items (`BBA-D41`..`BBA-D45`, 30m) while preserving legacy `exam-bba-ai-digital-skills` & `BBA-041`; per-attempt persisted question/MCQ-option Fisher-Yates shuffling; `public.students` permanent identity & verification; cross-device attempt recovery authorization; offline autosave queue & auto-flush | Migration `20261208000003` applied on `CI-Exam-Portal-V1`, `105` questions synced cleanly, full refinement suite (`tests/final-bba-refinement.test.ts`) + `tests/bba-exam.test.ts` passing cleanly. |
+| Final UI & Wordmark Branding Refinement | Simplified descriptive UI (removed live word/char counters & duplicate status, kept header sync indicator & offline recovery), configured & server-enforced per-question character limits (`1200`/`1200`/`1500`/`1200`/`2200`) + static word guides, integrated official `logo-text.jpeg` wordmark across all dark navy UI headers and PDF report cards | Verified via `tests/final-ui-branding-limits.test.ts`, PDF XObject `505x85` + visual inspection, synced catalog (`105` questions), full Vitest, `tsc --noEmit`, and `next build`. |
+| BCA & C Exams | Upcoming static TS conversions using V1 supported types (no C compiler/runtime) | Not started |
+
 ---
 
 ## 1. Milestone Status Overview

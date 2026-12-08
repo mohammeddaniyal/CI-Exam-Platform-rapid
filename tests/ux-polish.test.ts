@@ -324,27 +324,26 @@ describe('Final UX Polish & Examination Experience Verification', () => {
   });
 
   describe('Refined Public Homepage Positioning & Brand Integrity', () => {
-    it('uses clear educational copy while preserving Code Impact branding, card destinations, and accuracy', () => {
+    it('renders the Code Impact Academy invitation portal without exposing public Start Exam or exam catalogues', () => {
       const homeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/app/page.tsx'), 'utf-8');
 
-      // New approachable messaging present
-      expect(homeSrc).toContain('Curriculum-Based Assessment');
-      expect(homeSrc).toContain('Understand. Apply. Demonstrate.');
+      // New institutional portal messaging present
+      expect(homeSrc).toContain('Code Impact Academy');
+      expect(homeSrc).toContain('Assessments. Learning. Progress.');
+      expect(homeSrc).toContain('A secure examination platform for Code Impact Academy students.');
+      expect(homeSrc).toContain('Have an examination invitation?');
       expect(homeSrc).toContain('Check Your Result');
-      expect(homeSrc).toContain('Curriculum-Based Questions');
-      expect(homeSrc).toContain('Multiple Question Formats');
-      expect(homeSrc).toContain('Structured Evaluation');
 
-      // Preserved navigation targets
-      expect(homeSrc).toContain('href="/exam/exam-html-css-foundations"');
+      // Preserved portal destinations
       expect(homeSrc).toContain('href="/check-result"');
-      expect(homeSrc).toContain('href="/instructor/submissions"');
+      expect(homeSrc).toContain('/instructor/sessions');
 
-      // Old implementation jargon & banned phrases removed
+      // Public uninvited Start Examination entry & old catalog links removed
+      expect(homeSrc).not.toContain('Start Examination');
+      expect(homeSrc).not.toContain('/exam/exam-html-css-foundations');
+      expect(homeSrc).not.toContain('exam-bba-ai-digital-skills');
       expect(homeSrc).not.toContain('Curriculum Assessment Engine');
       expect(homeSrc).not.toContain('Precision Frontend Examination Platform');
-      expect(homeSrc).not.toContain('Deterministic Evaluation');
-      expect(homeSrc).not.toContain('Code Impact Academy');
     });
   });
 });

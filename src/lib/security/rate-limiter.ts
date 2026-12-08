@@ -30,6 +30,8 @@ declare global {
   var __codeImpactInstructorAuthRateLimit: Map<string, RateLimitEntry> | undefined;
   // eslint-disable-next-line no-var
   var __codeImpactResultVerifyRateLimit: Map<string, RateLimitEntry> | undefined;
+  // eslint-disable-next-line no-var
+  var __codeImpactSessionJoinRateLimit: Map<string, RateLimitEntry> | undefined;
 }
 
 const instructorStore: Map<string, RateLimitEntry> =
@@ -42,6 +44,12 @@ const resultVerifyStore: Map<string, RateLimitEntry> =
   globalThis.__codeImpactResultVerifyRateLimit || new Map<string, RateLimitEntry>();
 if (!globalThis.__codeImpactResultVerifyRateLimit) {
   globalThis.__codeImpactResultVerifyRateLimit = resultVerifyStore;
+}
+
+const sessionJoinStore: Map<string, RateLimitEntry> =
+  globalThis.__codeImpactSessionJoinRateLimit || new Map<string, RateLimitEntry>();
+if (!globalThis.__codeImpactSessionJoinRateLimit) {
+  globalThis.__codeImpactSessionJoinRateLimit = sessionJoinStore;
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
@@ -346,6 +354,121 @@ export async function resetAllResultVerifyRateLimits(): Promise<void> {
       .like('bucket_key', 'verify:%');
     if (error) {
       throw new Error(`Failed clearing verify rate limits: ${error.message}`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Student Session Invitation & Access-Code Rate Limiter
+// ---------------------------------------------------------------------------
+
+export function getSessionJoinPolicies(): {
+  perIpTokenPolicy: RateLimitPolicy;
+  perIpPolicy: RateLimitPolicy;
+} {
+  const windowMs = parsePositiveInt(process.env.SESSION_JOIN_WINDOW_MINUTES, 15) * 60 * 1000;
+  return {
+    perIpTokenPolicy: {
+      maxAttempts: parsePositiveInt(process.env.SESSION_JOIN_MAX_ATTEMPTS, 5),
+      windowMs,
+    },
+    perIpPolicy: {
+      maxAttempts: parsePositiveInt(process.env.SESSION_JOIN_IP_MAX_ATTEMPTS, 20),
+      windowMs,
+    },
+  };
+}
+
+function makeJoinIpTokenBucketKey(clientIp: string, tokenKey: string): string {
+  return `join:ip-tok:${clientIp}:${tokenKey}`;
+}
+
+function makeJoinIpBucketKey(clientIp: string): string {
+  return `join:ip:${clientIp}`;
+}
+
+export async function checkSessionJoinRateLimit(
+  clientIp: string,
+  tokenKey: string,
+  nowMs = Date.now(),
+  forceMemory = false
+): Promise<RateLimitStatus> {
+  const { perIpTokenPolicy, perIpPolicy } = getSessionJoinPolicies();
+  const ipTokKey = makeJoinIpTokenBucketKey(clientIp, tokenKey);
+  const ipKey = makeJoinIpBucketKey(clientIp);
+
+  if (!forceMemory && shouldUsePostgresRateLimit()) {
+    const [ipTokStatus, ipStatus] = await Promise.all([
+      checkPostgresBucket(ipTokKey, perIpTokenPolicy, nowMs),
+      checkPostgresBucket(ipKey, perIpPolicy, nowMs),
+    ]);
+    if (!ipTokStatus.allowed) return ipTokStatus;
+    if (!ipStatus.allowed) return ipStatus;
+    return {
+      allowed: true,
+      remainingAttempts: Math.min(ipTokStatus.remainingAttempts, ipStatus.remainingAttempts),
+      retryAfterSeconds: 0,
+    };
+  }
+
+  const ipTokStatus = checkRateLimitBucket(sessionJoinStore, ipTokKey, perIpTokenPolicy, nowMs);
+  if (!ipTokStatus.allowed) return ipTokStatus;
+
+  const ipStatus = checkRateLimitBucket(sessionJoinStore, ipKey, perIpPolicy, nowMs);
+  if (!ipStatus.allowed) return ipStatus;
+
+  return {
+    allowed: true,
+    remainingAttempts: Math.min(ipTokStatus.remainingAttempts, ipStatus.remainingAttempts),
+    retryAfterSeconds: 0,
+  };
+}
+
+export async function recordFailedSessionJoinAttempt(
+  clientIp: string,
+  tokenKey: string,
+  nowMs = Date.now(),
+  forceMemory = false
+): Promise<void> {
+  const { perIpTokenPolicy, perIpPolicy } = getSessionJoinPolicies();
+  const ipTokKey = makeJoinIpTokenBucketKey(clientIp, tokenKey);
+  const ipKey = makeJoinIpBucketKey(clientIp);
+
+  if (!forceMemory && shouldUsePostgresRateLimit()) {
+    await Promise.all([
+      recordPostgresFailure(ipTokKey, perIpTokenPolicy, nowMs),
+      recordPostgresFailure(ipKey, perIpPolicy, nowMs),
+    ]);
+    return;
+  }
+
+  recordRateLimitFailure(sessionJoinStore, ipTokKey, perIpTokenPolicy, nowMs);
+  recordRateLimitFailure(sessionJoinStore, ipKey, perIpPolicy, nowMs);
+}
+
+export async function clearSessionJoinRateLimit(
+  clientIp: string,
+  tokenKey: string,
+  forceMemory = false
+): Promise<void> {
+  const ipTokKey = makeJoinIpTokenBucketKey(clientIp, tokenKey);
+  if (!forceMemory && shouldUsePostgresRateLimit()) {
+    await clearPostgresBucket(ipTokKey);
+    return;
+  }
+  sessionJoinStore.delete(ipTokKey);
+}
+
+export async function resetAllSessionJoinRateLimits(): Promise<void> {
+  sessionJoinStore.clear();
+  if (shouldUsePostgresRateLimit() && process.env.NODE_ENV !== 'production') {
+    const admin = createAdminClient();
+    const { error } = await admin
+      .from('rate_limit_buckets')
+      .delete()
+      .like('bucket_key', 'join:%');
+    if (error) {
+      throw new Error(`Failed clearing session join rate limits: ${error.message}`);
     }
   }
 }

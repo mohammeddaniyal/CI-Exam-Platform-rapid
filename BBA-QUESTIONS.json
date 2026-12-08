@@ -1,0 +1,1672 @@
+{
+  "schemaVersion": "1.0",
+  "documentType": "exam-content-authoring",
+  "notice": "Authoring JSON only. Do not load this file at runtime. Antigravity must inspect the existing V1 TypeScript types and map this content into static TypeScript question and exam configuration data.",
+  "exam": {
+    "id": "exam-bba-ai-digital-skills",
+    "title": "BBA AI and Digital Skills Internship Assessment",
+    "description": "Assessment based on the 15-day AI and Digital Skills Internship.",
+    "totalMarks": 90,
+    "passingPercentage": 40,
+    "passingMarks": 36,
+    "questionCount": 41,
+    "durationMinutes": null,
+    "allowPartialCredit": false,
+    "instructions": [
+      "Read each question carefully before answering.",
+      "Attempt all objective questions.",
+      "The internship learning report is evaluated by the instructor and can receive partial marks.",
+      "Use your own words and practical examples in the descriptive report."
+    ]
+  },
+  "markingPlan": {
+    "objectiveQuestionCount": 40,
+    "easyQuestionCount": 20,
+    "easyMarksEach": 2,
+    "easyTotalMarks": 40,
+    "moderateQuestionCount": 20,
+    "moderateMarksEach": 1,
+    "moderateTotalMarks": 20,
+    "descriptiveQuestionCount": 1,
+    "descriptiveTotalMarks": 30,
+    "totalMarks": 90,
+    "passingPercentage": 40,
+    "passingMarks": 36,
+    "note": "Difficulty labels and marks are a proposed assessment design. Review the difficulty of each item with the instructor before finalizing."
+  },
+  "sections": [
+    {
+      "id": "BBA-SEC-01",
+      "title": "AI Fundamentals",
+      "description": "Questions covering ai fundamentals.",
+      "order": 1,
+      "questionIds": [
+        "BBA-001",
+        "BBA-002",
+        "BBA-003",
+        "BBA-004",
+        "BBA-005"
+      ],
+      "marks": 10
+    },
+    {
+      "id": "BBA-SEC-02",
+      "title": "Prompt Engineering",
+      "description": "Questions covering prompt engineering.",
+      "order": 2,
+      "questionIds": [
+        "BBA-006",
+        "BBA-007",
+        "BBA-008",
+        "BBA-009",
+        "BBA-010",
+        "BBA-011"
+      ],
+      "marks": 10
+    },
+    {
+      "id": "BBA-SEC-03",
+      "title": "AI in Business",
+      "description": "Questions covering ai in business.",
+      "order": 3,
+      "questionIds": [
+        "BBA-012",
+        "BBA-013",
+        "BBA-014",
+        "BBA-015",
+        "BBA-016",
+        "BBA-017"
+      ],
+      "marks": 8
+    },
+    {
+      "id": "BBA-SEC-04",
+      "title": "Excel / Google Sheets and AI in Business Decision-Making",
+      "description": "Questions covering excel / google sheets and business decisions.",
+      "order": 4,
+      "questionIds": [
+        "BBA-018",
+        "BBA-019",
+        "BBA-020",
+        "BBA-021",
+        "BBA-022",
+        "BBA-023",
+        "BBA-024",
+        "BBA-025"
+      ],
+      "marks": 12
+    },
+    {
+      "id": "BBA-SEC-05",
+      "title": "AI for Office Productivity",
+      "description": "Questions covering ai for office productivity.",
+      "order": 5,
+      "questionIds": [
+        "BBA-026",
+        "BBA-027",
+        "BBA-028",
+        "BBA-029",
+        "BBA-030"
+      ],
+      "marks": 8
+    },
+    {
+      "id": "BBA-SEC-06",
+      "title": "AI for Business Planning and Promotion",
+      "description": "Questions covering ai for business planning and promotion.",
+      "order": 6,
+      "questionIds": [
+        "BBA-031",
+        "BBA-032",
+        "BBA-033",
+        "BBA-034",
+        "BBA-035"
+      ],
+      "marks": 5
+    },
+    {
+      "id": "BBA-SEC-07",
+      "title": "AI for Business Presentations",
+      "description": "Questions covering ai for business presentations.",
+      "order": 7,
+      "questionIds": [
+        "BBA-036",
+        "BBA-037",
+        "BBA-038"
+      ],
+      "marks": 4
+    },
+    {
+      "id": "BBA-SEC-08",
+      "title": "Practical AI Toolkit and Quick Reference",
+      "description": "Questions covering practical ai toolkit and quick reference.",
+      "order": 8,
+      "questionIds": [
+        "BBA-039",
+        "BBA-040"
+      ],
+      "marks": 3
+    },
+    {
+      "id": "BBA-SEC-09",
+      "title": "Business Challenge: Your Internship Learning Report",
+      "description": "Questions covering internship learning report.",
+      "order": 9,
+      "questionIds": [
+        "BBA-041"
+      ],
+      "marks": 30
+    }
+  ],
+  "questions": [
+    {
+      "id": "BBA-001",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI fundamentals",
+      "concept": "The purpose of AI",
+      "learningObjective": "Demonstrate understanding of the purpose of ai.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q1"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What is the main purpose of Artificial Intelligence (AI)?",
+      "options": [
+        {
+          "id": "A",
+          "text": "To connect computers to the internet."
+        },
+        {
+          "id": "B",
+          "text": "To enable computers to perform tasks that normally require human intelligence."
+        },
+        {
+          "id": "C",
+          "text": "To increase the physical storage capacity of computers."
+        },
+        {
+          "id": "D",
+          "text": "To replace all computer software."
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": null
+    },
+    {
+      "id": "BBA-002",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI fundamentals",
+      "concept": "Traditional software and AI",
+      "learningObjective": "Demonstrate understanding of traditional software and ai.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q2"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What is the key difference between traditional software and AI-based systems?",
+      "options": [
+        {
+          "id": "A",
+          "text": "AI systems cannot process data."
+        },
+        {
+          "id": "B",
+          "text": "There is no difference between them."
+        },
+        {
+          "id": "C",
+          "text": "Traditional software follows predefined instructions, while AI systems can learn patterns and generate responses."
+        },
+        {
+          "id": "D",
+          "text": "Traditional software always requires the internet, while AI never does."
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": null
+    },
+    {
+      "id": "BBA-003",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI fundamentals",
+      "concept": "Generative AI",
+      "learningObjective": "Demonstrate understanding of generative ai.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q3"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which of the following best describes Generative AI?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Technology used only to store files."
+        },
+        {
+          "id": "B",
+          "text": "Technology used only for calculating numbers."
+        },
+        {
+          "id": "C",
+          "text": "Technology that repairs computer hardware."
+        },
+        {
+          "id": "D",
+          "text": "Technology that generates new content such as text, images, and other media."
+        }
+      ],
+      "correctAnswer": "D",
+      "explanation": null
+    },
+    {
+      "id": "BBA-004",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI fundamentals",
+      "concept": "AI hallucinations",
+      "learningObjective": "Demonstrate understanding of ai hallucinations.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q4"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What is a hallucination in AI?",
+      "options": [
+        {
+          "id": "A",
+          "text": "When AI generates information that sounds convincing but is incorrect or made up."
+        },
+        {
+          "id": "B",
+          "text": "When AI stops working because the computer is switched off."
+        },
+        {
+          "id": "C",
+          "text": "When AI creates a backup of its data."
+        },
+        {
+          "id": "D",
+          "text": "When AI improves the internet connection."
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": null
+    },
+    {
+      "id": "BBA-005",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI fundamentals",
+      "concept": "Verification of AI output",
+      "learningObjective": "Demonstrate understanding of verification of ai output.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q5"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Why should AI-generated information be checked before using it?",
+      "options": [
+        {
+          "id": "A",
+          "text": "AI only works with mathematical information."
+        },
+        {
+          "id": "B",
+          "text": "AI can sometimes produce incorrect, biased, or misleading information."
+        },
+        {
+          "id": "C",
+          "text": "AI always provides incomplete answers."
+        },
+        {
+          "id": "D",
+          "text": "AI cannot understand any questions."
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": null
+    },
+    {
+      "id": "BBA-006",
+      "version": 1,
+      "domain": "business",
+      "topic": "Prompt engineering",
+      "concept": "Meaning of a prompt",
+      "learningObjective": "Demonstrate understanding of meaning of a prompt.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q6"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What is a prompt in AI?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A type of computer hardware."
+        },
+        {
+          "id": "B",
+          "text": "A method of storing files."
+        },
+        {
+          "id": "C",
+          "text": "An instruction or message given to an AI tool."
+        },
+        {
+          "id": "D",
+          "text": "A computer programming language."
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": null
+    },
+    {
+      "id": "BBA-007",
+      "version": 1,
+      "domain": "business",
+      "topic": "Prompt engineering",
+      "concept": "Importance of context",
+      "learningObjective": "Demonstrate understanding of importance of context.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q7"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "Why is providing context important when writing a prompt?",
+      "options": [
+        {
+          "id": "A",
+          "text": "It guarantees that every AI response will be correct."
+        },
+        {
+          "id": "B",
+          "text": "It prevents AI from generating long answers."
+        },
+        {
+          "id": "C",
+          "text": "It removes the need to review AI responses."
+        },
+        {
+          "id": "D",
+          "text": "It helps AI understand the situation and provide a more relevant response."
+        }
+      ],
+      "correctAnswer": "D",
+      "explanation": null
+    },
+    {
+      "id": "BBA-008",
+      "version": 1,
+      "domain": "business",
+      "topic": "Prompt engineering",
+      "concept": "SCOPE prompting strategy",
+      "learningObjective": "Demonstrate understanding of scope prompting strategy.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q8"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "In the SCOPE prompting strategy, what does the letter 'O' represent?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Objective"
+        },
+        {
+          "id": "B",
+          "text": "Output"
+        },
+        {
+          "id": "C",
+          "text": "Operation"
+        },
+        {
+          "id": "D",
+          "text": "Organisation"
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": null
+    },
+    {
+      "id": "BBA-009",
+      "version": 1,
+      "domain": "business",
+      "topic": "Prompt engineering",
+      "concept": "Improving an AI response",
+      "learningObjective": "Demonstrate understanding of improving an ai response.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q9"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What should you do if an AI response does not fully meet your requirements?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Delete the original prompt."
+        },
+        {
+          "id": "B",
+          "text": "Ask a follow-up question to improve or clarify the response."
+        },
+        {
+          "id": "C",
+          "text": "Accept the response without checking it."
+        },
+        {
+          "id": "D",
+          "text": "Stop using AI permanently."
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": null
+    },
+    {
+      "id": "BBA-010",
+      "version": 1,
+      "domain": "business",
+      "topic": "Prompt engineering",
+      "concept": "AI as a thinking partner",
+      "learningObjective": "Demonstrate understanding of ai as a thinking partner.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q10"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "How should we use AI as a thinking partner?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Allow it to make every business decision."
+        },
+        {
+          "id": "B",
+          "text": "Use it only for entertainment."
+        },
+        {
+          "id": "C",
+          "text": "Ask it to explore alternatives, identify weaknesses, and challenge our assumptions."
+        },
+        {
+          "id": "D",
+          "text": "Accept every suggestion without thinking."
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": null
+    },
+    {
+      "id": "BBA-011",
+      "version": 1,
+      "domain": "business",
+      "topic": "Prompt engineering",
+      "concept": "Responsible AI use",
+      "learningObjective": "Demonstrate understanding of responsible ai use.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q11"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What is the best approach when using AI for an important task?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Write a very short prompt without context."
+        },
+        {
+          "id": "B",
+          "text": "Trust every answer without checking."
+        },
+        {
+          "id": "C",
+          "text": "Avoid asking follow-up questions."
+        },
+        {
+          "id": "D",
+          "text": "Clearly explain the requirement, review the response, and verify important information."
+        }
+      ],
+      "correctAnswer": "D",
+      "explanation": null
+    },
+    {
+      "id": "BBA-012",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI in business",
+      "concept": "AI in human resources",
+      "learningObjective": "Demonstrate understanding of ai in human resources.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q12"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "A company wants to use AI to organise job applications and prepare interview questions. Which department would benefit most?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Human Resources (HR)"
+        },
+        {
+          "id": "B",
+          "text": "Finance"
+        },
+        {
+          "id": "C",
+          "text": "Marketing"
+        },
+        {
+          "id": "D",
+          "text": "Operations"
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": null
+    },
+    {
+      "id": "BBA-013",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI in business",
+      "concept": "AI in marketing",
+      "learningObjective": "Demonstrate understanding of ai in marketing.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q13"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "A business wants to understand customer preferences and generate social media advertisements for a new product. Which department can use AI for this purpose?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Operations"
+        },
+        {
+          "id": "B",
+          "text": "Finance"
+        },
+        {
+          "id": "C",
+          "text": "Marketing"
+        },
+        {
+          "id": "D",
+          "text": "Human Resources"
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": null
+    },
+    {
+      "id": "BBA-014",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI in business",
+      "concept": "AI in banking",
+      "learningObjective": "Demonstrate understanding of ai in banking.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q14"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "Which of the following is an example of AI being used in the banking industry?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Medical image analysis"
+        },
+        {
+          "id": "B",
+          "text": "Study material creation"
+        },
+        {
+          "id": "C",
+          "text": "Product recommendations"
+        },
+        {
+          "id": "D",
+          "text": "Fraud detection and transaction monitoring"
+        }
+      ],
+      "correctAnswer": "D",
+      "explanation": null
+    },
+    {
+      "id": "BBA-015",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI in business",
+      "concept": "Amazon Rufus",
+      "learningObjective": "Demonstrate understanding of amazon rufus.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q15"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What is Amazon Rufus?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A payment system used by Amazon employees."
+        },
+        {
+          "id": "B",
+          "text": "An inventory management system for warehouse workers."
+        },
+        {
+          "id": "C",
+          "text": "A tool used to create advertisements for sellers."
+        },
+        {
+          "id": "D",
+          "text": "An AI-powered shopping assistant that helps customers explore and compare products."
+        }
+      ],
+      "correctAnswer": "D",
+      "explanation": null
+    },
+    {
+      "id": "BBA-016",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI in business",
+      "concept": "Demand estimation",
+      "learningObjective": "Demonstrate understanding of demand estimation.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q16"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "A small food business wants to estimate how much stock it should prepare for the next day. How can AI help?",
+      "options": [
+        {
+          "id": "A",
+          "text": "By analysing previous sales data and estimating future demand."
+        },
+        {
+          "id": "B",
+          "text": "By automatically deciding the final selling price without any review."
+        },
+        {
+          "id": "C",
+          "text": "By physically preparing the food products."
+        },
+        {
+          "id": "D",
+          "text": "By replacing all employees in the business."
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": null
+    },
+    {
+      "id": "BBA-017",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI in business",
+      "concept": "Human responsibility in decisions",
+      "learningObjective": "Demonstrate understanding of human responsibility in decisions.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q17"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "A business uses AI to analyse sales and suggest ways to improve performance. Who is responsible for checking the calculations and making the final business decision?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The software developer alone."
+        },
+        {
+          "id": "B",
+          "text": "The AI system alone."
+        },
+        {
+          "id": "C",
+          "text": "The business owner or responsible people."
+        },
+        {
+          "id": "D",
+          "text": "The customers."
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": null
+    },
+    {
+      "id": "BBA-018",
+      "version": 1,
+      "domain": "business",
+      "topic": "Excel / Google Sheets and business decisions",
+      "concept": "Organising business records",
+      "learningObjective": "Demonstrate understanding of organising business records.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q18"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "A clothing store records its daily sales, expenses and stock details in Google Sheets. What is the main benefit of maintaining this information in one spreadsheet?",
+      "options": [
+        {
+          "id": "A",
+          "text": "It removes the need to maintain financial records."
+        },
+        {
+          "id": "B",
+          "text": "It automatically increases the number of customers."
+        },
+        {
+          "id": "C",
+          "text": "It helps organise business information and monitor performance."
+        },
+        {
+          "id": "D",
+          "text": "It guarantees that the business will earn a profit."
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": null
+    },
+    {
+      "id": "BBA-019",
+      "version": 1,
+      "domain": "business",
+      "topic": "Excel / Google Sheets and business decisions",
+      "concept": "Revenue",
+      "learningObjective": "Demonstrate understanding of revenue.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q19"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "A retail shop sells products worth ₹25,000 during a day. This amount represents:",
+      "options": [
+        {
+          "id": "A",
+          "text": "Total expenses"
+        },
+        {
+          "id": "B",
+          "text": "Revenue"
+        },
+        {
+          "id": "C",
+          "text": "Break-even"
+        },
+        {
+          "id": "D",
+          "text": "Net profit"
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": null
+    },
+    {
+      "id": "BBA-020",
+      "version": 1,
+      "domain": "business",
+      "topic": "Excel / Google Sheets and business decisions",
+      "concept": "Profit calculation",
+      "learningObjective": "Demonstrate understanding of profit calculation.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q20"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "A small business earns ₹15,000 from sales and spends ₹12,000 on its expenses. What is its profit?",
+      "options": [
+        {
+          "id": "A",
+          "text": "₹27,000"
+        },
+        {
+          "id": "B",
+          "text": "₹3,000"
+        },
+        {
+          "id": "C",
+          "text": "₹12,000"
+        },
+        {
+          "id": "D",
+          "text": "₹15,000"
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": null
+    },
+    {
+      "id": "BBA-021",
+      "version": 1,
+      "domain": "business",
+      "topic": "Excel / Google Sheets and business decisions",
+      "concept": "Recording expenses",
+      "learningObjective": "Demonstrate understanding of recording expenses.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q21"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "Why should a business record expenses such as employee wages, raw materials, packaging and wastage along with its sales?",
+      "options": [
+        {
+          "id": "A",
+          "text": "To understand the actual cost of running the business and its profitability."
+        },
+        {
+          "id": "B",
+          "text": "To identify which employees sell the most products."
+        },
+        {
+          "id": "C",
+          "text": "To increase the selling price of every product."
+        },
+        {
+          "id": "D",
+          "text": "To avoid recording daily sales."
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": null
+    },
+    {
+      "id": "BBA-022",
+      "version": 1,
+      "domain": "business",
+      "topic": "Excel / Google Sheets and business decisions",
+      "concept": "Break-even point",
+      "learningObjective": "Demonstrate understanding of break-even point.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q22"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "A business owner wants to know the minimum sales revenue required to cover all business expenses without making a profit or loss. Which concept should they understand?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Product demand"
+        },
+        {
+          "id": "B",
+          "text": "Revenue growth"
+        },
+        {
+          "id": "C",
+          "text": "Break-even point"
+        },
+        {
+          "id": "D",
+          "text": "Sales volume"
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": null
+    },
+    {
+      "id": "BBA-023",
+      "version": 1,
+      "domain": "business",
+      "topic": "Excel / Google Sheets and business decisions",
+      "concept": "Demand and inventory planning",
+      "learningObjective": "Demonstrate understanding of demand and inventory planning.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q23"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "A supermarket notices that several products remain unsold and expire regularly. How can analysing its historical sales and inventory data help?",
+      "options": [
+        {
+          "id": "A",
+          "text": "It can help estimate demand and improve stock planning to reduce wastage."
+        },
+        {
+          "id": "B",
+          "text": "It can eliminate all operating expenses."
+        },
+        {
+          "id": "C",
+          "text": "It can automatically increase product prices."
+        },
+        {
+          "id": "D",
+          "text": "It can guarantee that every product will be sold."
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": null
+    },
+    {
+      "id": "BBA-024",
+      "version": 1,
+      "domain": "business",
+      "topic": "Excel / Google Sheets and business decisions",
+      "concept": "Contribution margin",
+      "learningObjective": "Demonstrate understanding of contribution margin.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q24"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "A business compares the contribution margins of different products. What does contribution margin help it understand?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The total number of employees required."
+        },
+        {
+          "id": "B",
+          "text": "The total revenue earned by the entire business."
+        },
+        {
+          "id": "C",
+          "text": "How much revenue remains after deducting the included variable costs of a product."
+        },
+        {
+          "id": "D",
+          "text": "The total amount spent on advertising."
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": null
+    },
+    {
+      "id": "BBA-025",
+      "version": 1,
+      "domain": "business",
+      "topic": "Excel / Google Sheets and business decisions",
+      "concept": "Reviewing AI analysis",
+      "learningObjective": "Demonstrate understanding of reviewing ai analysis.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q25"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "A business owner asks Gemini to analyse sales data and recommend ways to improve profit. What should the owner do before acting on the recommendations?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Check the data, calculations and assumptions, and evaluate whether the suggestions are practical."
+        },
+        {
+          "id": "B",
+          "text": "Accept every recommendation because AI has analysed the data."
+        },
+        {
+          "id": "C",
+          "text": "Ignore the original business records."
+        },
+        {
+          "id": "D",
+          "text": "Implement all suggestions immediately."
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": null
+    },
+    {
+      "id": "BBA-026",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI for office productivity",
+      "concept": "Enquiry email",
+      "learningObjective": "Demonstrate understanding of enquiry email.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q26"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "A company wants to ask a new supplier about product prices, minimum order quantity and delivery time. Which type of email should it send?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Enquiry email"
+        },
+        {
+          "id": "B",
+          "text": "Follow-up email"
+        },
+        {
+          "id": "C",
+          "text": "Complaint email"
+        },
+        {
+          "id": "D",
+          "text": "Confirmation email"
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": null
+    },
+    {
+      "id": "BBA-027",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI for office productivity",
+      "concept": "Reviewing AI-written emails",
+      "learningObjective": "Demonstrate understanding of reviewing ai-written emails.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q27"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "An employee uses AI to draft an email to a customer. Before sending it, what should the employee do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Send it immediately because AI has written it professionally."
+        },
+        {
+          "id": "B",
+          "text": "Remove all details from the email."
+        },
+        {
+          "id": "C",
+          "text": "Ask AI to send the email without reviewing it."
+        },
+        {
+          "id": "D",
+          "text": "Check names, dates, prices and other important details."
+        }
+      ],
+      "correctAnswer": "D",
+      "explanation": null
+    },
+    {
+      "id": "BBA-028",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI for office productivity",
+      "concept": "Resume preparation",
+      "learningObjective": "Demonstrate understanding of resume preparation.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q28"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "A fresh graduate has limited work experience but has completed academic projects, internships and certifications. How can AI help prepare their resume?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add imaginary work experience to make the resume stronger."
+        },
+        {
+          "id": "B",
+          "text": "Replace their actual qualifications with general information."
+        },
+        {
+          "id": "C",
+          "text": "Guarantee that they will get selected for the job."
+        },
+        {
+          "id": "D",
+          "text": "Organise their genuine education, skills, projects and experience professionally."
+        }
+      ],
+      "correctAnswer": "D",
+      "explanation": null
+    },
+    {
+      "id": "BBA-029",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI for office productivity",
+      "concept": "Applicant Tracking System",
+      "learningObjective": "Demonstrate understanding of applicant tracking system.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q29"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "A company receives hundreds of job applications and wants software to organise candidate information, search resumes and track applicants. Which system can help?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Content Management System (CMS)"
+        },
+        {
+          "id": "B",
+          "text": "Customer Relationship Management (CRM)"
+        },
+        {
+          "id": "C",
+          "text": "Applicant Tracking System (ATS)"
+        },
+        {
+          "id": "D",
+          "text": "Spreadsheet Chart System"
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": null
+    },
+    {
+      "id": "BBA-030",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI for office productivity",
+      "concept": "Meeting summaries",
+      "learningObjective": "Demonstrate understanding of meeting summaries.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q30"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "A manager has several pages of meeting notes and wants to prepare a short summary containing important decisions and action points. How can AI help?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Organise the notes into a clear meeting summary with key action points."
+        },
+        {
+          "id": "B",
+          "text": "Create unrelated information to make the summary longer."
+        },
+        {
+          "id": "C",
+          "text": "Automatically make all business decisions."
+        },
+        {
+          "id": "D",
+          "text": "Replace the need for the original meeting records."
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": null
+    },
+    {
+      "id": "BBA-031",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI for business planning and promotion",
+      "concept": "Target customers",
+      "learningObjective": "Demonstrate understanding of target customers.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q31"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "A person wants to start a home-based bakery. Before preparing a business plan, what should they understand first?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The target customers, their needs and the product or service to offer."
+        },
+        {
+          "id": "B",
+          "text": "How many social media followers they can gain."
+        },
+        {
+          "id": "C",
+          "text": "Which AI tool can guarantee business success."
+        },
+        {
+          "id": "D",
+          "text": "Which font to use in advertisements."
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": null
+    },
+    {
+      "id": "BBA-032",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI for business planning and promotion",
+      "concept": "Business plan components",
+      "learningObjective": "Demonstrate understanding of business plan components.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q32"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "A business owner asks AI to prepare a business plan for a new clothing store. Which of the following is an important part of that plan?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Only the store's name and logo."
+        },
+        {
+          "id": "B",
+          "text": "Only the number of social media posts."
+        },
+        {
+          "id": "C",
+          "text": "Only the owner's personal preferences."
+        },
+        {
+          "id": "D",
+          "text": "Target customers, competitors, pricing, costs, operations and possible risks."
+        }
+      ],
+      "correctAnswer": "D",
+      "explanation": null
+    },
+    {
+      "id": "BBA-033",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI for business planning and promotion",
+      "concept": "Targeted promotion",
+      "learningObjective": "Demonstrate understanding of targeted promotion.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q33"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "A restaurant wants to promote its new meal subscription to nearby office employees. Which AI-assisted activity would be most suitable?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Increase menu prices without analysing costs or customers."
+        },
+        {
+          "id": "B",
+          "text": "Generate Instagram content ideas and WhatsApp promotional messages for office employees."
+        },
+        {
+          "id": "C",
+          "text": "Prepare unrelated advertisements for school students."
+        },
+        {
+          "id": "D",
+          "text": "Create a list of employees' personal passwords."
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": null
+    },
+    {
+      "id": "BBA-034",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI for business planning and promotion",
+      "concept": "Pricing decisions",
+      "learningObjective": "Demonstrate understanding of pricing decisions.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q34"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "A business receives an AI-generated suggestion to sell a product at ₹99. What should the owner check before deciding the selling price?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Whether the price covers costs and is reasonable for the target customers."
+        },
+        {
+          "id": "B",
+          "text": "Whether AI has suggested the same price to another business."
+        },
+        {
+          "id": "C",
+          "text": "Whether the price looks attractive in an advertisement."
+        },
+        {
+          "id": "D",
+          "text": "Whether competitors use the same colour in their packaging."
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": null
+    },
+    {
+      "id": "BBA-035",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI for business planning and promotion",
+      "concept": "Operational feasibility",
+      "learningObjective": "Demonstrate understanding of operational feasibility.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q35"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "AI generates a business plan suggesting that a company can handle 100 customer orders per hour. What should the business owner do before accepting this suggestion?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Check staff availability, supplier capacity, preparation time and other operational requirements."
+        },
+        {
+          "id": "B",
+          "text": "Immediately advertise that the company can handle unlimited orders."
+        },
+        {
+          "id": "C",
+          "text": "Ignore the costs involved in fulfilling the orders."
+        },
+        {
+          "id": "D",
+          "text": "Assume the estimate is correct because AI generated it."
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": null
+    },
+    {
+      "id": "BBA-036",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI for business presentations",
+      "concept": "Presentation outline",
+      "learningObjective": "Demonstrate understanding of presentation outline.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q36"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "A company needs to present its quarterly business performance to management. Before creating the slides, what is a useful first step?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add animations and transitions to every slide."
+        },
+        {
+          "id": "B",
+          "text": "Select random images for the presentation."
+        },
+        {
+          "id": "C",
+          "text": "Prepare a clear outline of the main topics and key points to be presented."
+        },
+        {
+          "id": "D",
+          "text": "Choose a background colour without reviewing the content."
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": null
+    },
+    {
+      "id": "BBA-037",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI for business presentations",
+      "concept": "Gamma",
+      "learningObjective": "Demonstrate understanding of gamma.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q37"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "A student has prepared a presentation outline and wants an AI tool to turn it into a structured slide deck with layouts and designs. Which tool is most suitable?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Google Maps"
+        },
+        {
+          "id": "B",
+          "text": "Gamma"
+        },
+        {
+          "id": "C",
+          "text": "Google Sheets"
+        },
+        {
+          "id": "D",
+          "text": "Applicant Tracking System (ATS)"
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": null
+    },
+    {
+      "id": "BBA-038",
+      "version": 1,
+      "domain": "business",
+      "topic": "AI for business presentations",
+      "concept": "Presentation design",
+      "learningObjective": "Demonstrate understanding of presentation design.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q38"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "A business presentation contains too much text, small fonts and unrelated images. What would be the best way to improve it?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep all information on a single slide."
+        },
+        {
+          "id": "B",
+          "text": "Use short key points, readable text and relevant visuals."
+        },
+        {
+          "id": "C",
+          "text": "Add more paragraphs to every slide."
+        },
+        {
+          "id": "D",
+          "text": "Use larger amounts of decorative text."
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": null
+    },
+    {
+      "id": "BBA-039",
+      "version": 1,
+      "domain": "business",
+      "topic": "Practical AI toolkit and quick reference",
+      "concept": "Google Sheets and Gemini",
+      "learningObjective": "Demonstrate understanding of google sheets and gemini.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q39"
+      },
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "A business owner wants to organise sales records, perform calculations and understand business performance with AI assistance. Which combination would be most suitable?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Google Sheets and Gemini"
+        },
+        {
+          "id": "B",
+          "text": "ChatGPT and Gamma"
+        },
+        {
+          "id": "C",
+          "text": "Canva and Google Maps"
+        },
+        {
+          "id": "D",
+          "text": "Gamma and Canva"
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": null
+    },
+    {
+      "id": "BBA-040",
+      "version": 1,
+      "domain": "business",
+      "topic": "Practical AI toolkit and quick reference",
+      "concept": "Verifying business reports",
+      "learningObjective": "Demonstrate understanding of verifying business reports.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q40"
+      },
+      "type": "single-choice",
+      "difficulty": "moderate",
+      "marks": 1,
+      "statement": "An employee uses AI to prepare a business report containing important figures and information. What should the employee do before sharing the report?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Share it immediately without reviewing the content."
+        },
+        {
+          "id": "B",
+          "text": "Assume all AI-generated information is accurate."
+        },
+        {
+          "id": "C",
+          "text": "Remove all original business records."
+        },
+        {
+          "id": "D",
+          "text": "Verify important information and review the report before sharing it."
+        }
+      ],
+      "correctAnswer": "D",
+      "explanation": null
+    },
+    {
+      "id": "BBA-041",
+      "version": 1,
+      "domain": "business",
+      "topic": "Internship learning report",
+      "concept": "Applying AI and digital skills to a small business",
+      "learningObjective": "Explain internship learning in practical language and show how AI and digital tools can create value for a business.",
+      "source": {
+        "document": "BBA Internship Final Question Paper",
+        "question": "Q41"
+      },
+      "type": "descriptive",
+      "difficulty": "moderate",
+      "marks": 30,
+      "statement": "You have successfully completed your 15-day AI and Digital Skills Internship. Imagine that a small business owner approaches you and asks: \"I've heard a lot about AI, ChatGPT, Gemini and other digital tools. But I don't understand how they can actually help my business. You have recently completed an AI and Digital Skills internship. Can you explain what you've learned and how I could use it?\" Prepare a short report for the business owner using the knowledge you gained during your internship. Cover the five areas in the grading rubric.",
+      "response": {
+        "inputType": "long-text",
+        "placeholder": "Write your report here...",
+        "minimumLength": null,
+        "maximumLength": null
+      },
+      "grading": {
+        "mode": "instructor",
+        "allowPartialMarks": true,
+        "criteria": [
+          {
+            "id": "BBA-041-R1",
+            "title": "Understanding Artificial Intelligence",
+            "description": "Explain AI and Generative AI in simple language and give one example of how AI can help in everyday business activities.",
+            "maxMarks": 5
+          },
+          {
+            "id": "BBA-041-R2",
+            "title": "Communicating Effectively with AI",
+            "description": "Explain how to give useful instructions to AI, what makes a good prompt, and briefly explain the SCOPE approach.",
+            "maxMarks": 5
+          },
+          {
+            "id": "BBA-041-R3",
+            "title": "AI in Business",
+            "description": "Choose any two business departments, such as HR, Marketing, Finance, Sales or Customer Support, and explain how AI can help them.",
+            "maxMarks": 5
+          },
+          {
+            "id": "BBA-041-R4",
+            "title": "Data Analysis and Business Decision-Making",
+            "description": "Explain how Google Sheets and Gemini can help organise sales information, understand expenses and analyse performance. Give a simple business example.",
+            "maxMarks": 5
+          },
+          {
+            "id": "BBA-041-R5",
+            "title": "Your Digital Toolkit",
+            "description": "Explain how any four tools introduced during the internship can help a business, and mention why AI-generated information should be reviewed and verified.",
+            "maxMarks": 10
+          }
+        ],
+        "instructorFeedbackEnabled": true,
+        "publishOnlyAfterGrading": true
+      },
+      "instructions": [
+        "Write in your own words and use simple language.",
+        "Use practical business examples wherever possible.",
+        "Organise your answer with headings.",
+        "You do not need complicated technical definitions.",
+        "Focus on explaining what you understood and how the knowledge can be useful to a business.",
+        "Imagine you are explaining these concepts to a business owner who has never used AI. Your goal is to make them understand how these tools can create value for their business."
+      ],
+      "explanation": null
+    }
+  ]
+}

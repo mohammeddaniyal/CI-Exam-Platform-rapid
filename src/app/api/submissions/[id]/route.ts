@@ -65,7 +65,7 @@ export async function GET(
 
       if (objectiveOnly) {
         const objectiveQuestions = (report?.questionResults || []).filter(
-          (q: { type: string }) => q.type !== 'practical'
+          (q: { type: string }) => q.type !== 'practical' && q.type !== 'descriptive'
         );
         return NextResponse.json({ objectiveQuestions });
       }

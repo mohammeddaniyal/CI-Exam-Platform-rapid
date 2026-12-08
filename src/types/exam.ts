@@ -182,6 +182,11 @@ export interface SanitizedQuestion {
   difficulty: 'easy' | 'medium' | 'hard';
   marks: number;
   statement: string;
+  shortTitle?: string;
+  instructions?: string[];
+  responsePlaceholder?: string;
+  suggestedWords?: string;
+  maxCharacters?: number;
   codeSnippet?: string;
   codeLanguage?: 'html' | 'css' | 'html-css';
   options?: Array<{ id: string; text: string }>; // isCorrect stripped!
@@ -190,7 +195,7 @@ export interface SanitizedQuestion {
   starterCode?: string;
   starterHtml?: string;
   starterCss?: string;
-  practicalCriteria?: Array<{ id: string; description: string; marks: number }>;
+  practicalCriteria?: Array<{ id: string; title?: string; description: string; marks: number }>;
 }
 
 export interface ExamAvailability {
@@ -246,9 +251,28 @@ export interface StudentExamSession {
   availability?: ExamAvailability;
 }
 
+export type StudentVerificationStatus = 'pending' | 'verified';
+
+export interface StudentProfile {
+  id: string;
+  fullName: string;
+  enrollmentNumber: string;
+  normalizedEnrollmentNumber: string;
+  verificationStatus: StudentVerificationStatus;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SubmissionListSummary {
   id: string;
   examId: string;
+  isDemo?: boolean;
+  examSessionId?: string;
+  studentProfileId?: string;
+  studentVerificationStatus?: StudentVerificationStatus;
+  enrollmentNumber?: string;
   studentReference: string;
   studentName: string;
   studentEmail?: string;
@@ -261,6 +285,7 @@ export interface SubmissionListSummary {
   sessionStatus?: SessionStatus;
   flaggedForReview?: boolean;
   violationCount?: number;
+  recoveryAuthorizedAt?: string;
   marksObtained?: number;
   autoMarksObtained?: number;
   manualMarksObtained?: number;
@@ -282,6 +307,7 @@ export interface InstructorSubmissionExamMeta {
 export interface InstructorSubmissionAuditSummary {
   sectionSummaries: SectionBreakdownItem[];
   practicalQuestions: QuestionEvaluationResult[];
+  descriptiveQuestions?: QuestionEvaluationResult[];
   objectiveQuestionCount: number;
 }
 
@@ -300,6 +326,8 @@ export interface StudentDetails {
   studentEmail?: string;
   clientAttemptKey?: string;
   studentId?: string; // Optional alias maintained for report backward-compatibility
+  enrollmentNumber?: string; // Student institutional roll/enrollment number on session entry
+  examSessionId?: string; // Associated instructor-managed examination session ID
   authorizedAttemptSubmissionId?: string; // Internal server check when caller already holds valid attempt cookie
 }
 
@@ -315,6 +343,15 @@ export interface PracticalGradeRecord {
 export interface ExamSubmission {
   id: string;
   examId: string;
+  isDemo?: boolean;
+  examSessionId?: string;          // Instructor-managed session ID when registered via invitation
+  studentProfileId?: string;       // Permanent canonical student identity UUID (public.students.id)
+  studentVerificationStatus?: StudentVerificationStatus; // Joined verification badge from public.students
+  enrollmentNumber?: string;       // Student enrollment/roll number when registered via invitation
+  questionOrder?: Record<string, string[]>; // Per-attempt persisted shuffled question IDs per sectionId
+  optionOrder?: Record<string, string[]>;   // Per-attempt persisted shuffled option IDs per MCQ questionId
+  recoveryAuthorizedAt?: string;   // Timestamp when instructor approved cross-device attempt recovery
+  recoveryAuthorizedBy?: string;   // Instructor ID who approved attempt recovery
   studentReference: string;        // Authoritative Student Reference Number (e.g. CI-2026-7KM9P)
   studentName: string;
   studentEmail?: string;
@@ -387,4 +424,106 @@ export interface RegistrationResult {
   accessCode: string;
   attemptSecret?: string;
   isExistingAttempt?: boolean;
+}
+
+export interface InstructorProfile {
+  id: string;
+  authUserId: string;
+  displayName: string;
+  email?: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ExamSessionStatus = 'draft' | 'active' | 'closed';
+
+export interface ExamSession {
+  id: string;
+  examId: string;
+  instructorId: string;
+  isDemo?: boolean;
+  title?: string;
+  accessTokenHash?: string;
+  accessCodeHash?: string;
+  durationMinutes: number;
+  status: ExamSessionStatus;
+  focusMode?: ExamFocusModeConfig;
+  allowReentry?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
+  closedAt?: string;
+}
+
+/**
+ * Sanitized session projection exposed in the instructor workspace list.
+ * NEVER includes accessTokenHash or accessCodeHash.
+ */
+export interface ExamSessionListItem {
+  id: string;
+  examId: string;
+  isDemo?: boolean;
+  examTitle: string;
+  instructorId: string;
+  instructorName: string;
+  title?: string;
+  durationMinutes: number;
+  status: ExamSessionStatus;
+  allowReentry: boolean;
+  focusMode?: ExamFocusModeConfig;
+  submissionCount: number;
+  submittedCount: number;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
+  closedAt?: string;
+}
+
+export interface PublicSessionSummary {
+  sessionId: string;
+  examId: string;
+  isDemo?: boolean;
+  examTitle: string;
+  examDescription: string;
+  sessionTitle?: string;
+  durationMinutes: number;
+  instructorName: string;
+  status: ExamSessionStatus;
+  totalMarks: number;
+  questionCount: number;
+  focusMode?: ExamFocusModeConfig;
+}
+
+export interface CreateExamSessionInput {
+  examId: string;
+  title?: string;
+  durationMinutes: number;
+  allowReentry?: boolean;
+  focusMode?: ExamFocusModeConfig;
+}
+
+export interface StartSessionCredentialsResult {
+  session: ExamSessionListItem;
+  invitationToken: string;
+  invitationPath: string;
+  accessCode: string;
+}
+
+export interface SessionJoinInput {
+  fullName: string;
+  enrollmentNumber: string;
+  accessCode: string;
+  clientAttemptKey?: string;
+  authorizedAttemptSubmissionId?: string;
+}
+
+export interface SessionJoinResult {
+  session: PublicSessionSummary;
+  submission: ExamSubmission;
+  studentReference: string;
+  resultAccessCode: string;
+  attemptSecret?: string;
+  isExistingAttempt?: boolean;
+  studentProfile?: StudentProfile;
 }

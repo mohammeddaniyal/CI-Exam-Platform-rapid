@@ -15,10 +15,11 @@ describe('Three Intentional Development Scenarios Seeding', () => {
     expect(seeded).toHaveLength(3);
 
     const allExams = await ExamRepository.listExams();
-    expect(allExams).toHaveLength(1);
-    expect(allExams[0].id).toBe('exam-html-css-foundations');
-    expect(allExams[0].totalMarks).toBe(100);
-    expect(allExams[0].durationMinutes).toBe(60);
+    const foundations = allExams.find((exam) => exam.id === 'exam-html-css-foundations');
+    expect(foundations).toBeDefined();
+    expect(foundations?.totalMarks).toBe(100);
+    expect(foundations?.durationMinutes).toBe(60);
+    expect(allExams.some((exam) => exam.id === 'exam-bba-ai-in-business')).toBe(true);
 
     const allSubmissions = await ExamRepository.listAllSubmissions();
     expect(allSubmissions).toHaveLength(3);

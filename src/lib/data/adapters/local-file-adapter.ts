@@ -1,17 +1,28 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { Question, StudentAnswer } from '@/types/question';
 import {
+  CreateExamSessionInput,
   Exam,
   ExamBuilderQuestionSummary,
   ExamSection,
+  ExamSession,
+  ExamSessionListItem,
   ExamSubmission,
+  InstructorProfile,
+  PublicSessionSummary,
   SessionEvent,
   SessionEventType,
+  SessionJoinInput,
+  SessionJoinResult,
   SessionStatus,
+  StartSessionCredentialsResult,
   StudentDetails,
   StudentExamSession,
   StudentExamSummary,
+  StudentProfile,
+  StudentVerificationStatus,
   SubmissionListSummary,
   getAllQuestionIds,
 } from '@/types/exam';
@@ -30,12 +41,29 @@ import {
 } from '@/lib/session/session-engine';
 import { ACTIVE_EXAM_DURATION_MINUTES } from '@/data/exam-blueprint';
 import { SAMPLE_QUESTIONS } from '@/data/sample-questions';
+import { ALL_BBA_QUESTIONS, BBA_QUESTIONS } from '@/data/bba-questions';
+import {
+  BBA_EXAM_ID,
+  BBA_LEGACY_EXAM_ID,
+  buildBbaExamDefinition,
+  buildLegacyBbaExamDefinition,
+  hasBbaExamBlueprintMismatch,
+} from '@/data/bba-exam-blueprint';
 import {
   generatePrivateAccessCode,
+  generateSessionAccessCode,
+  generateSessionInvitationToken,
   generateStudentReference,
   hashAccessCode,
+  hashSessionAccessCode,
+  hashSessionInvitationToken,
+  isValidEnrollmentNumber,
+  isValidSessionInvitationTokenFormat,
+  normalizeEnrollmentNumber,
   normalizeStudentReference,
+  verifySessionAccessCode,
 } from '@/lib/security/credentials';
+import { PLATFORM_INSTRUCTORS } from '@/lib/security/instructor-auth';
 import { generateAttemptSecret } from '@/lib/security/student-attempt-auth';
 import {
   CreateExamInput,
@@ -51,8 +79,11 @@ import {
 import {
   assertActiveTabOwnership,
   buildApprovedQuestionBankSummaries,
+  buildAttemptShuffleOrders,
   buildDefaultExamDefinition,
+  buildExamSessionListItem,
   buildInstructorSubmissionDetailPayload,
+  buildPublicSessionSummary,
   buildQuestionSelectionSummaryPayload,
   buildSessionSnapshotFromState,
   buildStudentExamPayloadFromExam,
@@ -65,62 +96,121 @@ import {
   generateRepositoryId,
   getMissingPracticalGradeIds,
   hasDefaultExamBlueprintMismatch,
+  isManualGradedQuestionType,
   resolveFocusConfig,
   validateAndSanitizeStudentAnswer,
+  validatePracticalCriteriaMarks,
   DEFAULT_EXAM_ID,
 } from '../repository-helpers';
+import {
+  TEMPORARY_BBA_EXAM_ID,
+  loadBundledTemporaryBbaCatalog,
+} from '@/lib/questions/temporary-bank';
 
 interface LocalGlobalStores {
   questionsStore: Map<string, Question>;
   examsStore: Map<string, Exam>;
   submissionsStore: Map<string, ExamSubmission>;
   sessionEventsStore: SessionEvent[];
+  instructorsStore: Map<string, InstructorProfile>;
+  examSessionsStore: Map<string, ExamSession>;
+  studentProfilesStore: Map<string, StudentProfile>;
   initialized: boolean;
 }
 
 declare global {
   // eslint-disable-next-line no-var
   var __codeImpactExamStores: LocalGlobalStores | undefined;
+  // eslint-disable-next-line no-var
+  var __codeImpactDemoExamStores: LocalGlobalStores | undefined;
 }
 
-function getLocalStores(): LocalGlobalStores {
-  if (!global.__codeImpactExamStores) {
-    global.__codeImpactExamStores = {
+export type LocalGlobalStoreKey = '__codeImpactExamStores' | '__codeImpactDemoExamStores';
+
+function getLocalStores(storeKey: LocalGlobalStoreKey = '__codeImpactExamStores'): LocalGlobalStores {
+  if (!global[storeKey]) {
+    global[storeKey] = {
       questionsStore: new Map(),
       examsStore: new Map(),
       submissionsStore: new Map(),
       sessionEventsStore: [],
+      instructorsStore: new Map(),
+      examSessionsStore: new Map(),
+      studentProfilesStore: new Map(),
       initialized: false,
     };
   }
-  return global.__codeImpactExamStores;
+  const store = global[storeKey]!;
+  if (!store.instructorsStore) {
+    store.instructorsStore = new Map();
+  }
+  if (!store.examSessionsStore) {
+    store.examSessionsStore = new Map();
+  }
+  if (!store.studentProfilesStore) {
+    store.studentProfilesStore = new Map();
+  }
+  return store;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), '.data');
-const SUBMISSIONS_FILE = path.join(DATA_DIR, 'submissions.json');
-const EXAMS_FILE = path.join(DATA_DIR, 'exams.json');
-const SESSION_EVENTS_FILE = path.join(DATA_DIR, 'session-events.json');
+const DEFAULT_DATA_DIR = path.resolve(process.cwd(), '.data');
+
+export interface LocalFileAdapterOptions {
+  persistToDisk: boolean;
+  storageDir?: string;
+  globalStoreKey?: LocalGlobalStoreKey;
+  isDemoStore?: boolean;
+}
 
 export class LocalFileExamAdapter implements ExamRepositoryAdapter {
   private readonly persistToDisk: boolean;
+  private readonly dataDir: string;
+  private readonly globalStoreKey: LocalGlobalStoreKey;
+  readonly isDemoStore: boolean;
 
-  constructor(options: { persistToDisk: boolean }) {
+  private readonly submissionsFile: string;
+  private readonly examsFile: string;
+  private readonly eventsFile: string;
+  private readonly sessionsFile: string;
+  private readonly instructorsFile: string;
+  private readonly studentsFile: string;
+
+  constructor(options: LocalFileAdapterOptions) {
     if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
       throw new Error(
         'SECURITY ERROR: Local file/memory repository adapter cannot run in production.'
       );
     }
     this.persistToDisk = options.persistToDisk && !process.env.VITEST;
+    this.dataDir = options.storageDir ? path.resolve(options.storageDir) : DEFAULT_DATA_DIR;
+    this.globalStoreKey = options.globalStoreKey || '__codeImpactExamStores';
+    this.isDemoStore = Boolean(options.isDemoStore);
+
+    this.submissionsFile = path.join(this.dataDir, 'submissions.json');
+    this.examsFile = path.join(this.dataDir, 'exams.json');
+    this.eventsFile = path.join(this.dataDir, 'session-events.json');
+    this.sessionsFile = path.join(this.dataDir, 'exam-sessions.json');
+    this.instructorsFile = path.join(this.dataDir, 'instructors.json');
+    this.studentsFile = path.join(this.dataDir, 'students.json');
   }
 
   private get stores(): LocalGlobalStores {
-    return getLocalStores();
+    return getLocalStores(this.globalStoreKey);
+  }
+
+  hasAnyRecords(): boolean {
+    const s = this.stores;
+    if (s.examSessionsStore.size > 0 || s.submissionsStore.size > 0) {
+      return true;
+    }
+    if (!this.persistToDisk) return false;
+    return fs.existsSync(this.sessionsFile) || fs.existsSync(this.submissionsFile);
   }
 
   private ensureDataDir(): boolean {
     try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
+      if (!fs.existsSync(this.dataDir)) {
+        fs.mkdirSync(this.dataDir, { recursive: true });
       }
       return true;
     } catch {
@@ -140,7 +230,7 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
   private persistSubmissions(): void {
     if (!this.persistToDisk) return;
     try {
-      this.writeJsonAtomic(SUBMISSIONS_FILE, Array.from(this.stores.submissionsStore.entries()));
+      this.writeJsonAtomic(this.submissionsFile, Array.from(this.stores.submissionsStore.entries()));
     } catch {
       // Development fallback
     }
@@ -149,7 +239,7 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
   private persistExams(): void {
     if (!this.persistToDisk) return;
     try {
-      this.writeJsonAtomic(EXAMS_FILE, Array.from(this.stores.examsStore.entries()));
+      this.writeJsonAtomic(this.examsFile, Array.from(this.stores.examsStore.entries()));
     } catch {
       // Development fallback
     }
@@ -158,7 +248,34 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
   private persistSessionEvents(): void {
     if (!this.persistToDisk) return;
     try {
-      this.writeJsonAtomic(SESSION_EVENTS_FILE, this.stores.sessionEventsStore);
+      this.writeJsonAtomic(this.eventsFile, this.stores.sessionEventsStore);
+    } catch {
+      // Development fallback
+    }
+  }
+
+  private persistExamSessions(): void {
+    if (!this.persistToDisk) return;
+    try {
+      this.writeJsonAtomic(this.sessionsFile, Array.from(this.stores.examSessionsStore.entries()));
+    } catch {
+      // Development fallback
+    }
+  }
+
+  private persistInstructors(): void {
+    if (!this.persistToDisk) return;
+    try {
+      this.writeJsonAtomic(this.instructorsFile, Array.from(this.stores.instructorsStore.entries()));
+    } catch {
+      // Development fallback
+    }
+  }
+
+  private persistStudents(): void {
+    if (!this.persistToDisk) return;
+    try {
+      this.writeJsonAtomic(this.studentsFile, Array.from(this.stores.studentProfilesStore.entries()));
     } catch {
       // Development fallback
     }
@@ -168,8 +285,8 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     if (!this.persistToDisk) return;
 
     try {
-      if (fs.existsSync(SUBMISSIONS_FILE)) {
-        const data = fs.readFileSync(SUBMISSIONS_FILE, 'utf-8');
+      if (fs.existsSync(this.submissionsFile)) {
+        const data = fs.readFileSync(this.submissionsFile, 'utf-8');
         const entries: [string, ExamSubmission][] = JSON.parse(data);
         for (const [k, v] of entries) {
           if (!v.studentReference) {
@@ -192,8 +309,8 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     }
 
     try {
-      if (fs.existsSync(EXAMS_FILE)) {
-        const data = fs.readFileSync(EXAMS_FILE, 'utf-8');
+      if (fs.existsSync(this.examsFile)) {
+        const data = fs.readFileSync(this.examsFile, 'utf-8');
         const entries: [string, Exam][] = JSON.parse(data);
         for (const [k, v] of entries) {
           this.stores.examsStore.set(k, v);
@@ -204,8 +321,8 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     }
 
     try {
-      if (fs.existsSync(SESSION_EVENTS_FILE)) {
-        const data = fs.readFileSync(SESSION_EVENTS_FILE, 'utf-8');
+      if (fs.existsSync(this.eventsFile)) {
+        const data = fs.readFileSync(this.eventsFile, 'utf-8');
         const loaded: SessionEvent[] = JSON.parse(data);
         if (Array.isArray(loaded)) {
           this.stores.sessionEventsStore.length = 0;
@@ -215,12 +332,53 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     } catch {
       // Ignore empty/corrupt local cache
     }
+
+    try {
+      if (fs.existsSync(this.instructorsFile)) {
+        const data = fs.readFileSync(this.instructorsFile, 'utf-8');
+        const entries: [string, InstructorProfile][] = JSON.parse(data);
+        for (const [k, v] of entries) {
+          this.stores.instructorsStore.set(k, v);
+        }
+      }
+    } catch {
+      // Ignore empty/corrupt local cache
+    }
+
+    try {
+      if (fs.existsSync(this.sessionsFile)) {
+        const data = fs.readFileSync(this.sessionsFile, 'utf-8');
+        const entries: [string, ExamSession][] = JSON.parse(data);
+        for (const [k, v] of entries) {
+          this.stores.examSessionsStore.set(k, v);
+        }
+      }
+    } catch {
+      // Ignore empty/corrupt local cache
+    }
+
+    try {
+      if (fs.existsSync(this.studentsFile)) {
+        const data = fs.readFileSync(this.studentsFile, 'utf-8');
+        const entries: [string, StudentProfile][] = JSON.parse(data);
+        for (const [k, v] of entries) {
+          this.stores.studentProfilesStore.set(k, v);
+        }
+      }
+    } catch {
+      // Ignore empty/corrupt local cache
+    }
   }
 
   private seedData(): void {
     const s = this.stores;
-    if (s.questionsStore.size === 0) {
-      for (const q of SAMPLE_QUESTIONS) {
+    for (const q of SAMPLE_QUESTIONS) {
+      if (!s.questionsStore.has(q.id)) {
+        s.questionsStore.set(q.id, { ...q });
+      }
+    }
+    for (const q of ALL_BBA_QUESTIONS) {
+      if (!s.questionsStore.has(q.id)) {
         s.questionsStore.set(q.id, { ...q });
       }
     }
@@ -230,12 +388,77 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
       s.initialized = true;
     }
 
+    let instructorsMutated = false;
+    const seedNow = new Date().toISOString();
+    for (const def of PLATFORM_INSTRUCTORS) {
+      if (!s.instructorsStore.has(def.id)) {
+        s.instructorsStore.set(def.id, {
+          id: def.id,
+          authUserId: process.env[def.authUserIdEnvName]?.trim() || def.defaultAuthUserId,
+          displayName: def.displayName,
+          isActive: true,
+          createdAt: seedNow,
+          updatedAt: seedNow,
+        });
+        instructorsMutated = true;
+      }
+    }
+    if (this.isDemoStore && !s.instructorsStore.has('demo-inst-dev')) {
+      s.instructorsStore.set('demo-inst-dev', {
+        id: 'demo-inst-dev',
+        authUserId: 'demo-auth-dev',
+        displayName: '[DEMO] Development Instructor',
+        isActive: true,
+        createdAt: seedNow,
+        updatedAt: seedNow,
+      });
+      instructorsMutated = true;
+    }
+    if (instructorsMutated) {
+      this.persistInstructors();
+    }
+
     const existingDefault = s.examsStore.get(DEFAULT_EXAM_ID);
     if (hasDefaultExamBlueprintMismatch(existingDefault)) {
       const defaultExam = buildDefaultExamDefinition(s.questionsStore, existingDefault);
       s.examsStore.set(DEFAULT_EXAM_ID, defaultExam);
       this.persistExams();
     }
+
+    const existingBba = s.examsStore.get(BBA_EXAM_ID);
+    if (hasBbaExamBlueprintMismatch(existingBba)) {
+      const bbaExam = buildBbaExamDefinition(s.questionsStore, existingBba);
+      s.examsStore.set(BBA_EXAM_ID, bbaExam);
+      this.persistExams();
+    }
+
+    const existingLegacyBba = s.examsStore.get(BBA_LEGACY_EXAM_ID);
+    if (!existingLegacyBba || existingLegacyBba.status === 'published') {
+      const legacyBba = buildLegacyBbaExamDefinition(s.questionsStore, existingLegacyBba);
+      s.examsStore.set(BBA_LEGACY_EXAM_ID, legacyBba);
+      this.persistExams();
+    }
+
+    this.ensureTemporaryBbaCatalog();
+  }
+
+  private ensureTemporaryBbaCatalog(): void {
+    const { exam } = loadBundledTemporaryBbaCatalog();
+    if (!this.stores.examsStore.has(TEMPORARY_BBA_EXAM_ID)) {
+      this.stores.examsStore.set(TEMPORARY_BBA_EXAM_ID, exam);
+      this.persistExams();
+    }
+  }
+
+  private getQuestionLookupForExam(examId: string): Map<string, Question> {
+    if (examId !== TEMPORARY_BBA_EXAM_ID) {
+      return this.stores.questionsStore;
+    }
+    const merged = new Map(this.stores.questionsStore);
+    for (const question of loadBundledTemporaryBbaCatalog().questions) {
+      merged.set(question.id, { ...question });
+    }
+    return merged;
   }
 
   private appendSessionEvent(params: {
@@ -279,7 +502,7 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     const now = new Date();
     const started = new Date(sub.startedAt);
     const timeUsedSeconds = Math.max(1, Math.round((now.getTime() - started.getTime()) / 1000));
-    const report = evaluateSubmissionAgainstExam(sub, exam, this.stores.questionsStore);
+    const report = evaluateSubmissionAgainstExam(sub, exam, this.getQuestionLookupForExam(exam.id));
 
     const resolvedSubmittedAt = options?.submittedAtIso || now.toISOString();
     sub.submittedAt = sub.submittedAt || resolvedSubmittedAt;
@@ -810,11 +1033,18 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     return updated;
   }
 
-  async getStudentExamPayload(examId: string): Promise<StudentExamSession | null> {
+  async getStudentExamPayload(
+    examId: string,
+    submission?: ExamSubmission
+  ): Promise<StudentExamSession | null> {
     this.seedData();
     const exam = this.stores.examsStore.get(examId);
     if (!exam) return null;
-    return buildStudentExamPayloadFromExam(exam, this.stores.questionsStore);
+    return buildStudentExamPayloadFromExam(
+      exam,
+      this.getQuestionLookupForExam(examId),
+      submission
+    );
   }
 
   async getStudentExamSummary(examId: string): Promise<StudentExamSummary | null> {
@@ -874,6 +1104,67 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
       throw new Error(availability.reason || 'Examination access is currently unavailable.');
     }
 
+    return this.provisionSubmissionAttempt(exam, details);
+  }
+
+  private findOrCreateStudentProfile(fullName: string, enrollmentNumber: string): StudentProfile {
+    const trimmedName = fullName.trim();
+    const trimmedEnrollment = enrollmentNumber.trim().replace(/\s+/g, ' ');
+    const normalized = normalizeEnrollmentNumber(trimmedEnrollment);
+    const nowIso = new Date().toISOString();
+
+    for (const profile of this.stores.studentProfilesStore.values()) {
+      if (profile.normalizedEnrollmentNumber === normalized) {
+        if (profile.verificationStatus !== 'verified' && profile.fullName !== trimmedName) {
+          const updated: StudentProfile = {
+            ...profile,
+            fullName: trimmedName,
+            updatedAt: nowIso,
+          };
+          this.stores.studentProfilesStore.set(profile.id, updated);
+          this.persistStudents();
+          return updated;
+        }
+        return profile;
+      }
+    }
+
+    const created: StudentProfile = {
+      id: crypto.randomUUID(),
+      fullName: trimmedName,
+      enrollmentNumber: trimmedEnrollment,
+      normalizedEnrollmentNumber: normalized,
+      verificationStatus: 'pending',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.stores.studentProfilesStore.set(created.id, created);
+    this.persistStudents();
+    return created;
+  }
+
+  private enrichSubmissionWithStudent(sub: ExamSubmission): ExamSubmission {
+    if (!sub.studentProfileId) {
+      return sub;
+    }
+    const profile = this.stores.studentProfilesStore.get(sub.studentProfileId);
+    if (!profile) {
+      return sub;
+    }
+    return {
+      ...sub,
+      studentVerificationStatus: profile.verificationStatus,
+    };
+  }
+
+  private async provisionSubmissionAttempt(
+    exam: Exam,
+    details: StudentDetails,
+    durationOverrideMinutes?: number,
+    studentProfile?: StudentProfile
+  ): Promise<
+    ExamSubmission & { accessCode: string; attemptSecret?: string; isExistingAttempt?: boolean }
+  > {
     let studentReference = '';
     for (let i = 0; i < 15; i++) {
       const candidate = generateStudentReference();
@@ -898,19 +1189,43 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     const [{ hash: accessCodeHash, salt: accessCodeSalt }, { attemptSecret, attemptSecretHash }] =
       await Promise.all([hashAccessCode(accessCode), Promise.resolve(generateAttemptSecret())]);
 
-    const submissionId = generateRepositoryId('sub');
+    const rawSubId = generateRepositoryId('sub');
+    const submissionId = this.isDemoStore ? `demo-${rawSubId}` : rawSubId;
     const sessionId = `sess-${submissionId}`;
+    const effectiveDurationMinutes = durationOverrideMinutes ?? exam.durationMinutes;
     const now = new Date();
     const nowIso = now.toISOString();
-    const deadlineIso = new Date(now.getTime() + exam.durationMinutes * 60 * 1000).toISOString();
+    const deadlineIso = new Date(now.getTime() + effectiveDurationMinutes * 60 * 1000).toISOString();
+
+    const trimmedEnrollment = details.enrollmentNumber?.trim();
+    const resolvedProfile =
+      studentProfile ??
+      (trimmedEnrollment
+        ? this.findOrCreateStudentProfile(details.studentName, trimmedEnrollment)
+        : undefined);
+    const { questionOrder, optionOrder } = buildAttemptShuffleOrders(
+      exam,
+      this.getQuestionLookupForExam(exam.id)
+    );
 
     const submission: ExamSubmission = {
       id: submissionId,
-      examId,
+      examId: exam.id,
+      ...(this.isDemoStore ? { isDemo: true } : {}),
+      ...(details.examSessionId ? { examSessionId: details.examSessionId } : {}),
+      ...(resolvedProfile
+        ? {
+            studentProfileId: resolvedProfile.id,
+            studentVerificationStatus: resolvedProfile.verificationStatus,
+          }
+        : {}),
+      ...(trimmedEnrollment ? { enrollmentNumber: trimmedEnrollment } : {}),
+      questionOrder,
+      optionOrder,
       studentReference,
-      studentName: details.studentName.trim(),
+      studentName: resolvedProfile?.fullName ?? details.studentName.trim(),
       studentEmail: details.studentEmail?.trim(),
-      studentId: studentReference,
+      studentId: trimmedEnrollment || studentReference,
       clientAttemptKey: details.clientAttemptKey,
       accessCodeHash,
       accessCodeSalt,
@@ -936,13 +1251,18 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     this.persistSubmissions();
 
     this.appendSessionEvent({
-      examId,
+      examId: exam.id,
       submissionId,
       sessionId,
       studentReference,
       type: 'student_entered',
       actor: 'student',
-      metadata: { studentName: submission.studentName },
+      metadata: {
+        studentName: submission.studentName,
+        ...(resolvedProfile ? { studentProfileId: resolvedProfile.id } : {}),
+        ...(details.examSessionId ? { examSessionId: details.examSessionId } : {}),
+        ...(trimmedEnrollment ? { enrollmentNumber: trimmedEnrollment } : {}),
+      },
     });
 
     return { ...submission, accessCode, attemptSecret };
@@ -953,7 +1273,7 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     const normalized = normalizeStudentReference(studentReference);
     for (const sub of this.stores.submissionsStore.values()) {
       if (normalizeStudentReference(sub.studentReference || sub.studentId || '') === normalized) {
-        return sub;
+        return this.enrichSubmissionWithStudent(sub);
       }
     }
     return undefined;
@@ -966,7 +1286,7 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
       this.loadPersistedData();
       sub = this.stores.submissionsStore.get(submissionId);
     }
-    return sub;
+    return sub ? this.enrichSubmissionWithStudent(sub) : undefined;
   }
 
   async expireSessionIfElapsed(
@@ -1395,7 +1715,11 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     if (!exam) {
       throw new ExamRepositoryError(`Examination ${sub.examId} not found.`, 404);
     }
-    const sanitized = validateAndSanitizeStudentAnswer(exam, this.stores.questionsStore, answer);
+    const sanitized = validateAndSanitizeStudentAnswer(
+      exam,
+      this.getQuestionLookupForExam(exam.id),
+      answer
+    );
 
     sub.answers[sanitized.questionId] = {
       questionId: sanitized.questionId,
@@ -1907,30 +2231,13 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     const sub = await this.getSubmission(submissionId);
     if (!sub) throw new Error(`Submission ${submissionId} not found.`);
 
-    const q = this.stores.questionsStore.get(questionId);
-    if (!q || q.type !== 'practical') {
-      throw new Error(`Question ${questionId} is not a practical question.`);
+    const qLookup = this.getQuestionLookupForExam(sub.examId);
+    const q = qLookup.get(questionId);
+    if (!q || !isManualGradedQuestionType(q.type)) {
+      throw new Error(`Question ${questionId} does not support manual rubric grading.`);
     }
 
-    const criteriaList = q.practicalCriteria || [];
-    let totalAwarded = 0;
-    for (const c of criteriaList) {
-      const awarded = criteriaMarks[c.id] ?? 0;
-      if (typeof awarded !== 'number' || isNaN(awarded) || awarded < 0) {
-        throw new Error(
-          `Invalid mark for criterion "${c.description}". Must be a non-negative number.`
-        );
-      }
-      if (awarded > c.marks) {
-        throw new Error(
-          `Awarded mark (${awarded}) exceeds maximum criterion marks (${c.marks}) for "${c.description}".`
-        );
-      }
-      totalAwarded += awarded;
-    }
-    if (totalAwarded > q.marks) {
-      throw new Error(`Total awarded marks (${totalAwarded}) exceed question marks (${q.marks}).`);
-    }
+    const totalAwarded = validatePracticalCriteriaMarks(q, criteriaMarks);
 
     if (!sub.practicalGrades) sub.practicalGrades = {};
     sub.practicalGrades[questionId] = {
@@ -1943,7 +2250,7 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     };
 
     const exam = this.stores.examsStore.get(sub.examId)!;
-    const report = evaluateSubmissionAgainstExam(sub, exam, this.stores.questionsStore);
+    const report = evaluateSubmissionAgainstExam(sub, exam, qLookup);
 
     sub.marksObtained = report.marksObtained;
     sub.autoMarksObtained = report.autoMarksObtained;
@@ -1967,12 +2274,12 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
 
     const { missingPracticalIds } = getMissingPracticalGradeIds(
       exam,
-      this.stores.questionsStore,
+      this.getQuestionLookupForExam(exam.id),
       sub.practicalGrades
     );
     if (missingPracticalIds.length > 0) {
       throw new Error(
-        `Cannot finalize evaluation. ${missingPracticalIds.length} practical challenge(s) remain unreviewed.`
+        `Cannot finalize evaluation. ${missingPracticalIds.length} manual rubric question(s) remain unreviewed.`
       );
     }
 
@@ -1992,20 +2299,20 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
       throw new Error('Cannot publish a standard scorecard for a disqualified examination attempt.');
     }
     if (sub.isPendingReview) {
-      throw new Error('Cannot publish result while practical questions are pending review.');
+      throw new Error('Cannot publish result while manual grading questions are pending review.');
     }
     const exam = this.stores.examsStore.get(sub.examId);
     if (!exam) throw new Error(`Examination ${sub.examId} not found.`);
 
     const { requiredPracticalIds, missingPracticalIds } = getMissingPracticalGradeIds(
       exam,
-      this.stores.questionsStore,
+      this.getQuestionLookupForExam(exam.id),
       sub.practicalGrades
     );
 
     if (missingPracticalIds.length > 0) {
       throw new Error(
-        `Cannot publish result: ${missingPracticalIds.length} practical challenge(s) lack instructor grading records.`
+        `Cannot publish result: ${missingPracticalIds.length} manual grading question(s) lack instructor grading records.`
       );
     }
 
@@ -2014,7 +2321,7 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
       sub.evaluationStatus !== 'ready_to_publish' &&
       sub.evaluationStatus !== 'published'
     ) {
-      throw new Error('Practical evaluation must be finalized before publishing.');
+      throw new Error('Manual evaluation must be finalized before publishing.');
     }
 
     sub.evaluationStatus = 'published';
@@ -2056,19 +2363,21 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     const sub = await this.getSubmission(submissionId);
     if (!sub) throw new Error(`Submission ${submissionId} not found.`);
     const exam = this.stores.examsStore.get(sub.examId)!;
-    return evaluateSubmissionAgainstExam(sub, exam, this.stores.questionsStore);
+    return evaluateSubmissionAgainstExam(sub, exam, this.getQuestionLookupForExam(exam.id));
   }
 
   async listAllSubmissions(): Promise<ExamSubmission[]> {
     this.seedData();
-    return Array.from(this.stores.submissionsStore.values()).sort(
-      (a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()
-    );
+    return Array.from(this.stores.submissionsStore.values())
+      .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime())
+      .map((s) => this.enrichSubmissionWithStudent(s));
   }
 
   async listSubmissionsForExam(examId: string): Promise<ExamSubmission[]> {
     this.seedData();
-    return Array.from(this.stores.submissionsStore.values()).filter((s) => s.examId === examId);
+    return Array.from(this.stores.submissionsStore.values())
+      .filter((s) => s.examId === examId)
+      .map((s) => this.enrichSubmissionWithStudent(s));
   }
 
   async listSubmissionSummaries(examId?: string): Promise<SubmissionListSummary[]> {
@@ -2096,7 +2405,7 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     return buildInstructorSubmissionDetailPayload(
       submission,
       rawExam,
-      this.stores.questionsStore,
+      this.getQuestionLookupForExam(rawExam.id),
       snapshot,
       events
     );
@@ -2107,6 +2416,595 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     return buildApprovedQuestionBankSummaries(this.stores.questionsStore.values());
   }
 
+  async listInstructors(): Promise<InstructorProfile[]> {
+    this.seedData();
+    return Array.from(this.stores.instructorsStore.values()).filter((i) => i.isActive);
+  }
+
+  async getInstructorById(id: string): Promise<InstructorProfile | undefined> {
+    this.seedData();
+    return this.stores.instructorsStore.get(id);
+  }
+
+  private toSessionListItem(session: ExamSession): ExamSessionListItem {
+    const exam = this.stores.examsStore.get(session.examId);
+    const instructor = this.stores.instructorsStore.get(session.instructorId);
+    return buildExamSessionListItem(session, {
+      examTitle: exam?.title || session.examId,
+      instructorName: instructor?.displayName || session.instructorId,
+      submissions: Array.from(this.stores.submissionsStore.values()),
+    });
+  }
+
+  async createExamSession(
+    input: CreateExamSessionInput,
+    instructorId: string
+  ): Promise<ExamSessionListItem> {
+    this.seedData();
+    const instructor = this.stores.instructorsStore.get(instructorId);
+    if (!instructor || !instructor.isActive) {
+      throw new ExamRepositoryError('Authenticated instructor profile was not found.', 403);
+    }
+
+    const exam = this.stores.examsStore.get(input.examId);
+    if (!exam) {
+      throw new ExamRepositoryError(`Examination ${input.examId} not found.`, 404);
+    }
+    if (exam.status !== 'published') {
+      throw new ExamRepositoryError(
+        'Only published examinations can be used to create a session.',
+        400
+      );
+    }
+
+    const duration = Math.round(input.durationMinutes);
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 480) {
+      throw new ExamRepositoryError('Session duration must be between 1 and 480 minutes.', 400);
+    }
+
+    const nowIso = new Date().toISOString();
+    const rawSessionId = generateRepositoryId('esess');
+    const sessionId = this.isDemoStore ? `demo-${rawSessionId}` : rawSessionId;
+    const rawTitle = input.title?.trim();
+    const normalizedTitle = this.isDemoStore
+      ? rawTitle && rawTitle.startsWith('[DEMO]')
+        ? rawTitle
+        : `[DEMO] ${rawTitle || `${exam.title} (Demo Sitting)`}`
+      : rawTitle || undefined;
+
+    const session: ExamSession = {
+      id: sessionId,
+      examId: exam.id,
+      instructorId: instructor.id,
+      ...(this.isDemoStore ? { isDemo: true } : {}),
+      title: normalizedTitle,
+      durationMinutes: duration,
+      status: 'draft',
+      focusMode: input.focusMode
+        ? resolveFocusConfig(input.focusMode, resolveFocusConfig(exam.focusMode))
+        : resolveFocusConfig(exam.focusMode),
+      allowReentry: Boolean(input.allowReentry),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    this.stores.examSessionsStore.set(session.id, session);
+    this.persistExamSessions();
+    return this.toSessionListItem(session);
+  }
+
+  async listExamSessions(
+    filter: { examId?: string; instructorId?: string } = {}
+  ): Promise<ExamSessionListItem[]> {
+    this.seedData();
+    return Array.from(this.stores.examSessionsStore.values())
+      .filter((s) => (!filter.examId || s.examId === filter.examId))
+      .filter((s) => (!filter.instructorId || s.instructorId === filter.instructorId))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .map((s) => this.toSessionListItem(s));
+  }
+
+  async getExamSession(sessionId: string): Promise<ExamSession | undefined> {
+    this.seedData();
+    return this.stores.examSessionsStore.get(sessionId);
+  }
+
+  async getExamSessionDetailForInstructor(
+    sessionId: string,
+    instructorId: string
+  ): Promise<{ session: ExamSessionListItem; submissions: SubmissionListSummary[] } | null> {
+    this.seedData();
+    const session = this.stores.examSessionsStore.get(sessionId);
+    if (!session) return null;
+    if (session.instructorId !== instructorId) {
+      throw new ExamRepositoryError(
+        'You do not have permission to view another instructor\'s session.',
+        403
+      );
+    }
+    const submissions = Array.from(this.stores.submissionsStore.values())
+      .filter((s) => s.examSessionId === sessionId)
+      .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime())
+      .map((s) => buildSubmissionListSummary(this.enrichSubmissionWithStudent(s)));
+
+    return {
+      session: this.toSessionListItem(session),
+      submissions,
+    };
+  }
+
+  async startExamSession(
+    sessionId: string,
+    instructorId: string
+  ): Promise<StartSessionCredentialsResult> {
+    this.seedData();
+    const session = this.stores.examSessionsStore.get(sessionId);
+    if (!session) {
+      throw new ExamRepositoryError('Examination session not found.', 404);
+    }
+    if (session.instructorId !== instructorId) {
+      throw new ExamRepositoryError(
+        'You do not have permission to start another instructor\'s session.',
+        403
+      );
+    }
+    if (session.status !== 'draft') {
+      throw new ExamRepositoryError('Only draft examination sessions can be started.', 400);
+    }
+
+    const exam = this.stores.examsStore.get(session.examId);
+    if (!exam || exam.status !== 'published') {
+      throw new ExamRepositoryError(
+        'The selected examination must be published before starting a session.',
+        400
+      );
+    }
+
+    const rawInvitationToken = generateSessionInvitationToken();
+    const invitationToken = this.isDemoStore ? `demo_${rawInvitationToken}` : rawInvitationToken;
+    const accessCode = generateSessionAccessCode();
+    const [accessTokenHash, accessCodeHash] = await Promise.all([
+      Promise.resolve(hashSessionInvitationToken(invitationToken)),
+      hashSessionAccessCode(accessCode),
+    ]);
+
+    const nowIso = new Date().toISOString();
+    const updated: ExamSession = {
+      ...session,
+      status: 'active',
+      accessTokenHash,
+      accessCodeHash,
+      startedAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.stores.examSessionsStore.set(sessionId, updated);
+    this.persistExamSessions();
+
+    return {
+      session: this.toSessionListItem(updated),
+      invitationToken,
+      invitationPath: `/join/${invitationToken}`,
+      accessCode,
+    };
+  }
+
+  async regenerateExamSessionCredentials(
+    sessionId: string,
+    instructorId: string
+  ): Promise<StartSessionCredentialsResult> {
+    this.seedData();
+    const session = this.stores.examSessionsStore.get(sessionId);
+    if (!session) {
+      throw new ExamRepositoryError('Examination session not found.', 404);
+    }
+    if (session.instructorId !== instructorId) {
+      throw new ExamRepositoryError(
+        'You do not have permission to manage another instructor\'s session.',
+        403
+      );
+    }
+    if (session.status !== 'active') {
+      throw new ExamRepositoryError(
+        'Credentials can only be regenerated for active examination sessions.',
+        400
+      );
+    }
+
+    const rawInvitationToken = generateSessionInvitationToken();
+    const invitationToken = this.isDemoStore ? `demo_${rawInvitationToken}` : rawInvitationToken;
+    const accessCode = generateSessionAccessCode();
+    const [accessTokenHash, accessCodeHash] = await Promise.all([
+      Promise.resolve(hashSessionInvitationToken(invitationToken)),
+      hashSessionAccessCode(accessCode),
+    ]);
+
+    const nowIso = new Date().toISOString();
+    const updated: ExamSession = {
+      ...session,
+      accessTokenHash,
+      accessCodeHash,
+      updatedAt: nowIso,
+    };
+    this.stores.examSessionsStore.set(sessionId, updated);
+    this.persistExamSessions();
+
+    return {
+      session: this.toSessionListItem(updated),
+      invitationToken,
+      invitationPath: `/join/${invitationToken}`,
+      accessCode,
+    };
+  }
+
+  async closeExamSession(sessionId: string, instructorId: string): Promise<ExamSessionListItem> {
+    this.seedData();
+    const session = this.stores.examSessionsStore.get(sessionId);
+    if (!session) {
+      throw new ExamRepositoryError('Examination session not found.', 404);
+    }
+    if (session.instructorId !== instructorId) {
+      throw new ExamRepositoryError(
+        'You do not have permission to close another instructor\'s session.',
+        403
+      );
+    }
+    if (session.status === 'closed') {
+      throw new ExamRepositoryError('This examination session is already closed.', 400);
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: ExamSession = {
+      ...session,
+      status: 'closed',
+      closedAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.stores.examSessionsStore.set(sessionId, updated);
+    this.persistExamSessions();
+    return this.toSessionListItem(updated);
+  }
+
+  async getPublicSessionByToken(invitationToken: string): Promise<PublicSessionSummary | null> {
+    this.seedData();
+    if (!isValidSessionInvitationTokenFormat(invitationToken)) {
+      return null;
+    }
+    const tokenHash = hashSessionInvitationToken(invitationToken);
+    let found: ExamSession | undefined;
+    for (const s of this.stores.examSessionsStore.values()) {
+      if (s.accessTokenHash && s.accessTokenHash === tokenHash) {
+        found = s;
+        break;
+      }
+    }
+    if (!found || found.status === 'draft') {
+      return null;
+    }
+    const exam = this.stores.examsStore.get(found.examId);
+    if (!exam || exam.status !== 'published') {
+      return null;
+    }
+    const instructor = this.stores.instructorsStore.get(found.instructorId);
+    return buildPublicSessionSummary(
+      found,
+      exam,
+      instructor?.displayName || found.instructorId
+    );
+  }
+
+  async joinExamSessionWithCode(
+    invitationToken: string,
+    input: SessionJoinInput
+  ): Promise<SessionJoinResult> {
+    this.seedData();
+    if (!isValidSessionInvitationTokenFormat(invitationToken)) {
+      throw new ExamRepositoryError('Invitation link or access code is invalid.', 403);
+    }
+
+    const tokenHash = hashSessionInvitationToken(invitationToken);
+    let session: ExamSession | undefined;
+    for (const s of this.stores.examSessionsStore.values()) {
+      if (s.accessTokenHash && s.accessTokenHash === tokenHash) {
+        session = s;
+        break;
+      }
+    }
+
+    if (!session || session.status === 'draft' || !session.accessCodeHash) {
+      throw new ExamRepositoryError('Invitation link or access code is invalid.', 403);
+    }
+    if (session.status === 'closed') {
+      throw new ExamRepositoryError(
+        'This examination session has been closed and is no longer accepting new entries.',
+        403
+      );
+    }
+
+    const codeOk = await verifySessionAccessCode(input.accessCode, session.accessCodeHash);
+    if (!codeOk) {
+      throw new ExamRepositoryError('Invitation link or access code is invalid.', 403);
+    }
+
+    const fullName = typeof input.fullName === 'string' ? input.fullName.trim() : '';
+    if (fullName.length < 2) {
+      throw new ExamRepositoryError('Student full name is required.', 400);
+    }
+
+    if (!isValidEnrollmentNumber(input.enrollmentNumber)) {
+      throw new ExamRepositoryError(
+        'Please enter a valid enrollment or roll number (2–64 alphanumeric characters).',
+        400
+      );
+    }
+
+    const exam = this.stores.examsStore.get(session.examId);
+    if (!exam || exam.status !== 'published') {
+      throw new ExamRepositoryError('Examination is not available for entry.', 400);
+    }
+
+    const instructor = this.stores.instructorsStore.get(session.instructorId);
+    const summary = buildPublicSessionSummary(
+      session,
+      exam,
+      instructor?.displayName || session.instructorId
+    );
+
+    const studentProfile = this.findOrCreateStudentProfile(fullName, input.enrollmentNumber);
+    const normEnrollment = studentProfile.normalizedEnrollmentNumber;
+
+    for (const existing of this.stores.submissionsStore.values()) {
+      if (
+        existing.examSessionId === session.id &&
+        existing.enrollmentNumber &&
+        normalizeEnrollmentNumber(existing.enrollmentNumber) === normEnrollment
+      ) {
+        const curStatus = resolveStoredSessionStatus(existing);
+        const canResumeSameHolder =
+          existing.status === 'in_progress' &&
+          !isTerminalSessionStatus(curStatus) &&
+          input.authorizedAttemptSubmissionId === existing.id;
+
+        if (canResumeSameHolder) {
+          if (!existing.studentProfileId) {
+            existing.studentProfileId = studentProfile.id;
+            this.stores.submissionsStore.set(existing.id, existing);
+            this.persistSubmissions();
+          }
+          return {
+            session: summary,
+            submission: this.enrichSubmissionWithStudent(existing),
+            studentReference: existing.studentReference,
+            resultAccessCode: '',
+            isExistingAttempt: true,
+            studentProfile,
+          };
+        }
+
+        const isUnenteredRetry =
+          existing.status === 'in_progress' &&
+          curStatus === 'waiting' &&
+          !existing.activeTabToken &&
+          !existing.rulesAcknowledgedAt &&
+          typeof input.clientAttemptKey === 'string' &&
+          input.clientAttemptKey.trim().length >= 12 &&
+          existing.clientAttemptKey === input.clientAttemptKey.trim();
+
+        if (isUnenteredRetry) {
+          const { attemptSecret, attemptSecretHash } = generateAttemptSecret();
+          existing.attemptSecretHash = attemptSecretHash;
+          existing.studentProfileId = existing.studentProfileId ?? studentProfile.id;
+          this.stores.submissionsStore.set(existing.id, existing);
+          this.persistSubmissions();
+          return {
+            session: summary,
+            submission: this.enrichSubmissionWithStudent(existing),
+            studentReference: existing.studentReference,
+            resultAccessCode: '',
+            attemptSecret,
+            isExistingAttempt: true,
+            studentProfile,
+          };
+        }
+
+        const canRecoverAuthorizedAttempt =
+          Boolean(existing.recoveryAuthorizedAt) &&
+          existing.status === 'in_progress' &&
+          !['submitted', 'force_submitted', 'expired', 'disqualified', 'suspended'].includes(
+            curStatus
+          );
+
+        if (canRecoverAuthorizedAttempt) {
+          const { attemptSecret, attemptSecretHash } = generateAttemptSecret();
+          const recoveryAuthBy = existing.recoveryAuthorizedBy;
+          existing.attemptSecretHash = attemptSecretHash;
+          existing.recoveryAuthorizedAt = undefined;
+          existing.connectionStatus = 'connected';
+          existing.studentProfileId = existing.studentProfileId ?? studentProfile.id;
+          this.stores.submissionsStore.set(existing.id, existing);
+          this.persistSubmissions();
+
+          this.appendSessionEvent({
+            examId: session.examId,
+            submissionId: existing.id,
+            sessionId: existing.sessionId,
+            studentReference: existing.studentReference,
+            type: 'student_entered',
+            actor: 'student',
+            metadata: {
+              recoveredAttempt: true,
+              recoveryAuthorizedBy: recoveryAuthBy,
+              enrollmentNumber: existing.enrollmentNumber,
+            },
+          });
+
+          return {
+            session: summary,
+            submission: this.enrichSubmissionWithStudent(existing),
+            studentReference: existing.studentReference,
+            resultAccessCode: '',
+            attemptSecret,
+            isExistingAttempt: true,
+            studentProfile,
+          };
+        }
+
+        throw new ExamRepositoryError(
+          'This enrollment number has already registered an attempt in this examination session. If your browser restarted or you switched computers, ask your instructor to authorize recovery.',
+          409
+        );
+      }
+    }
+
+    const started = await this.provisionSubmissionAttempt(
+      exam,
+      {
+        studentName: studentProfile.fullName,
+        enrollmentNumber: studentProfile.enrollmentNumber,
+        examSessionId: session.id,
+        clientAttemptKey: input.clientAttemptKey?.trim(),
+      },
+      session.durationMinutes,
+      studentProfile
+    );
+
+    const { accessCode: resultAccessCode, attemptSecret, isExistingAttempt, ...submission } = started;
+    return {
+      session: this.toSessionListItem(session)
+        ? buildPublicSessionSummary(
+            session,
+            exam,
+            instructor?.displayName || session.instructorId
+          )
+        : summary,
+      submission,
+      studentReference: started.studentReference,
+      resultAccessCode,
+      attemptSecret,
+      isExistingAttempt,
+      studentProfile,
+    };
+  }
+
+  async listStudentProfiles(
+    filter: { verificationStatus?: StudentVerificationStatus } = {}
+  ): Promise<StudentProfile[]> {
+    this.seedData();
+    return Array.from(this.stores.studentProfilesStore.values())
+      .filter(
+        (p) => !filter.verificationStatus || p.verificationStatus === filter.verificationStatus
+      )
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  async getStudentProfileById(studentId: string): Promise<StudentProfile | undefined> {
+    this.seedData();
+    return this.stores.studentProfilesStore.get(studentId);
+  }
+
+  async getStudentProfileByEnrollment(enrollmentNumber: string): Promise<StudentProfile | undefined> {
+    this.seedData();
+    const norm = normalizeEnrollmentNumber(enrollmentNumber);
+    for (const profile of this.stores.studentProfilesStore.values()) {
+      if (profile.normalizedEnrollmentNumber === norm) {
+        return profile;
+      }
+    }
+    return undefined;
+  }
+
+  async verifyStudentIdentity(
+    studentId: string,
+    instructorId: string,
+    status: StudentVerificationStatus
+  ): Promise<StudentProfile> {
+    this.seedData();
+    const instructor = this.stores.instructorsStore.get(instructorId);
+    if (!instructor || !instructor.isActive) {
+      throw new ExamRepositoryError('Instructor identity not authorized.', 403);
+    }
+
+    const profile = this.stores.studentProfilesStore.get(studentId);
+    if (!profile) {
+      throw new ExamRepositoryError('Student profile not found.', 404);
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: StudentProfile = {
+      ...profile,
+      verificationStatus: status,
+      verifiedBy: status === 'verified' ? instructorId : undefined,
+      verifiedAt: status === 'verified' ? nowIso : undefined,
+      updatedAt: nowIso,
+    };
+
+    this.stores.studentProfilesStore.set(studentId, updated);
+    this.persistStudents();
+    return updated;
+  }
+
+  async authorizeAttemptRecovery(
+    submissionId: string,
+    instructorId: string
+  ): Promise<ExamSubmission> {
+    this.seedData();
+    const instructor = this.stores.instructorsStore.get(instructorId);
+    if (!instructor || !instructor.isActive) {
+      throw new ExamRepositoryError('Instructor identity not authorized.', 403);
+    }
+
+    const sub = this.stores.submissionsStore.get(submissionId);
+    if (!sub) {
+      throw new ExamRepositoryError('Submission not found.', 404);
+    }
+
+    if (sub.examSessionId) {
+      const session = this.stores.examSessionsStore.get(sub.examSessionId);
+      if (session && session.instructorId !== instructorId) {
+        throw new ExamRepositoryError(
+          'You cannot authorize recovery for another instructor\'s session.',
+          403
+        );
+      }
+    }
+
+    const curStatus = resolveStoredSessionStatus(sub);
+    if (
+      sub.status !== 'in_progress' ||
+      ['submitted', 'force_submitted', 'expired', 'disqualified', 'suspended'].includes(curStatus)
+    ) {
+      throw new ExamRepositoryError(
+        'Recovery can only be authorized for an active in-progress attempt that has not been submitted or suspended.',
+        409
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: ExamSubmission = {
+      ...sub,
+      recoveryAuthorizedAt: nowIso,
+      recoveryAuthorizedBy: instructorId,
+    };
+    this.stores.submissionsStore.set(submissionId, updated);
+    this.persistSubmissions();
+
+    this.appendSessionEvent({
+      examId: sub.examId,
+      submissionId: sub.id,
+      sessionId: sub.sessionId,
+      studentReference: sub.studentReference,
+      type: 'instructor_added_note',
+      actor: 'instructor',
+      metadata: {
+        instructorId,
+        action: 'instructor_authorized_recovery',
+        authorizedAt: nowIso,
+        enrollmentNumber: sub.enrollmentNumber,
+      },
+    });
+
+    return this.enrichSubmissionWithStudent(updated);
+  }
+
   async resetSubmissions(): Promise<void> {
     this.stores.submissionsStore.clear();
     this.stores.sessionEventsStore.length = 0;
@@ -2114,9 +3012,27 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     this.persistSessionEvents();
   }
 
+  async resetDemoData(): Promise<void> {
+    this.stores.examSessionsStore.clear();
+    this.stores.submissionsStore.clear();
+    this.stores.studentProfilesStore.clear();
+    this.stores.sessionEventsStore.length = 0;
+    if (this.persistToDisk) {
+      for (const f of [this.sessionsFile, this.submissionsFile, this.eventsFile, this.studentsFile]) {
+        try {
+          if (fs.existsSync(f)) fs.unlinkSync(f);
+        } catch {
+          // Ignore file removal failures during reset
+        }
+      }
+    }
+  }
+
   async resetExamsToDefault(): Promise<void> {
     this.seedData();
     const defaultExam = this.stores.examsStore.get(DEFAULT_EXAM_ID);
+    const bbaExam = buildBbaExamDefinition(this.stores.questionsStore);
+    const legacyBbaExam = buildLegacyBbaExamDefinition(this.stores.questionsStore);
     this.stores.examsStore.clear();
     if (defaultExam) {
       defaultExam.title = 'Code Impact — Frontend Development Assessment (Test)';
@@ -2132,6 +3048,9 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
       defaultExam.focusMode = { ...DEFAULT_FOCUS_MODE_CONFIG };
       this.stores.examsStore.set(DEFAULT_EXAM_ID, defaultExam);
     }
+    this.stores.examsStore.set(BBA_EXAM_ID, bbaExam);
+    this.stores.examsStore.set(BBA_LEGACY_EXAM_ID, legacyBbaExam);
+    this.ensureTemporaryBbaCatalog();
     this.persistExams();
   }
 }

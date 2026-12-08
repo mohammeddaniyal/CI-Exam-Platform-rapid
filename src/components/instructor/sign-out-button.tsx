@@ -28,7 +28,7 @@ export function InstructorSignOutButton() {
       size="sm"
       disabled={isSigningOut}
       onClick={handleSignOut}
-      className="gap-1.5 text-xs text-gray-600 hover:text-red-700 hover:bg-red-50"
+      className="gap-1.5 text-xs text-slate-200 hover:text-red-200 hover:bg-red-500/20"
     >
       <LogOut className="w-3.5 h-3.5" />
       <span>{isSigningOut ? 'Signing Out...' : 'Sign Out'}</span>

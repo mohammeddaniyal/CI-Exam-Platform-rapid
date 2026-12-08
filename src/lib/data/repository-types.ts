@@ -1,18 +1,28 @@
 import type {
+  CreateExamSessionInput,
   Exam,
   ExamBuilderQuestionSummary,
   ExamFocusModeConfig,
   ExamSection,
+  ExamSession,
+  ExamSessionListItem,
   ExamSubmission,
+  InstructorProfile,
   InstructorSubmissionAuditSummary,
   InstructorSubmissionExamMeta,
   PausePolicy,
+  PublicSessionSummary,
   SessionEvent,
   SessionEventType,
+  SessionJoinInput,
+  SessionJoinResult,
   SessionStatus,
+  StartSessionCredentialsResult,
   StudentDetails,
   StudentExamSession,
   StudentExamSummary,
+  StudentProfile,
+  StudentVerificationStatus,
   SubmissionListSummary,
 } from '@/types/exam';
 import type { Question, SubmissionEvaluationReport } from '@/types/question';
@@ -218,7 +228,7 @@ export interface ExamRepositoryAdapter {
   ): Promise<{ exam: Exam; affectedCount: number }>;
   closeExam(id: string, reason?: string): Promise<Exam>;
 
-  getStudentExamPayload(examId: string): Promise<StudentExamSession | null>;
+  getStudentExamPayload(examId: string, submission?: ExamSubmission): Promise<StudentExamSession | null>;
   getStudentExamSummary(examId: string): Promise<StudentExamSummary | null>;
 
   startSubmission(
@@ -327,6 +337,39 @@ export interface ExamRepositoryAdapter {
     submissionId: string
   ): Promise<InstructorSubmissionDetailData | null>;
   listApprovedQuestionBankSummaries(): Promise<ExamBuilderQuestionSummary[]>;
+
+  listInstructors(): Promise<InstructorProfile[]>;
+  getInstructorById(id: string): Promise<InstructorProfile | undefined>;
+  createExamSession(input: CreateExamSessionInput, instructorId: string): Promise<ExamSessionListItem>;
+  listExamSessions(filter?: { examId?: string; instructorId?: string }): Promise<ExamSessionListItem[]>;
+  getExamSession(sessionId: string): Promise<ExamSession | undefined>;
+  getExamSessionDetailForInstructor(
+    sessionId: string,
+    instructorId: string
+  ): Promise<{ session: ExamSessionListItem; submissions: SubmissionListSummary[] } | null>;
+  startExamSession(sessionId: string, instructorId: string): Promise<StartSessionCredentialsResult>;
+  regenerateExamSessionCredentials(
+    sessionId: string,
+    instructorId: string
+  ): Promise<StartSessionCredentialsResult>;
+  closeExamSession(sessionId: string, instructorId: string): Promise<ExamSessionListItem>;
+  getPublicSessionByToken(invitationToken: string): Promise<PublicSessionSummary | null>;
+  joinExamSessionWithCode(
+    invitationToken: string,
+    input: SessionJoinInput
+  ): Promise<SessionJoinResult>;
+
+  listStudentProfiles(filter?: {
+    verificationStatus?: StudentVerificationStatus;
+  }): Promise<StudentProfile[]>;
+  getStudentProfileById(studentId: string): Promise<StudentProfile | undefined>;
+  getStudentProfileByEnrollment(enrollmentNumber: string): Promise<StudentProfile | undefined>;
+  verifyStudentIdentity(
+    studentId: string,
+    instructorId: string,
+    status: StudentVerificationStatus
+  ): Promise<StudentProfile>;
+  authorizeAttemptRecovery(submissionId: string, instructorId: string): Promise<ExamSubmission>;
 
   resetSubmissions(): Promise<void>;
   resetExamsToDefault(): Promise<void>;

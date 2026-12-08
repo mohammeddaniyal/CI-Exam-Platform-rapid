@@ -17,6 +17,7 @@
 
 # local data & runtime persistence
 /.data/
+/.data-demo/
 .test-credentials.json
 TEST-DATA-GUIDE.md
 

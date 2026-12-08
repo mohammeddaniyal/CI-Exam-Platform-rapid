@@ -89,6 +89,7 @@ function getOrCreateTabToken(examId: string, submissionId: string): string {
 
 function isAnswerPopulated(val: unknown): boolean {
   if (val === undefined || val === null || val === '') return false;
+  if (typeof val === 'string') return val.trim().length > 0;
   if (Array.isArray(val)) return val.length > 0;
   if (typeof val === 'object') {
     if ('html' in val || 'css' in val) {
@@ -128,6 +129,7 @@ export default function TakeExamPage({
   // Debounced autosave timers/payloads so rapid typing in HTML/CSS preserves every edit
   const saveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const pendingSavesRef = useRef<Record<string, { questionId: string; val: any; isReview: boolean }>>({});
+  const [hasPendingUnsynced, setHasPendingUnsynced] = useState<boolean>(false);
 
   // Timer state in seconds remaining + authoritative live session state
   const [secondsRemaining, setSecondsRemaining] = useState<number>(1800);
@@ -311,8 +313,45 @@ export default function TakeExamPage({
             savedReviews[qId] = true;
           }
         }
+
+        // Restore any unconfirmed local edits queued during an earlier offline drop
+        let restoredOfflineEdits = false;
+        try {
+          const rawQueue = localStorage.getItem(`ci_unsynced_${submissionId}`);
+          if (rawQueue) {
+            const parsedQueue = JSON.parse(rawQueue) as Record<
+              string,
+              { val?: any; isReview?: boolean }
+            >;
+            for (const [qId, item] of Object.entries(parsedQueue || {})) {
+              if (item && item.val !== undefined) {
+                savedAnswers[qId] = item.val;
+                if (typeof item.isReview === 'boolean') {
+                  savedReviews[qId] = item.isReview;
+                }
+                pendingSavesRef.current[qId] = {
+                  questionId: qId,
+                  val: item.val,
+                  isReview: Boolean(item.isReview),
+                };
+                restoredOfflineEdits = true;
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed localStorage cache
+        }
+
         setAnswers(savedAnswers);
         setReviews(savedReviews);
+        if (restoredOfflineEdits) {
+          setHasPendingUnsynced(true);
+          if (typeof navigator !== 'undefined' && navigator.onLine) {
+            void flushPendingSaves();
+          } else {
+            setSaveStatus('error');
+          }
+        }
 
         if (sub.sessionStatus === 'disqualified') {
           isTerminalSessionRef.current = true;
@@ -576,9 +615,14 @@ export default function TakeExamPage({
     const handleOnline = () => {
       setIsOnline(true);
       void refreshLiveSessionState('heartbeat');
+      void flushPendingSaves();
     };
     const handleOffline = () => {
       setIsOnline(false);
+      if (Object.keys(pendingSavesRef.current).length > 0) {
+        setHasPendingUnsynced(true);
+        setSaveStatus('error');
+      }
     };
 
     window.addEventListener('online', handleOnline);
@@ -786,10 +830,54 @@ export default function TakeExamPage({
     };
   }, []);
 
+  const persistUnsyncedToLocalStorage = (
+    subId: string,
+    qId: string,
+    val: any,
+    isReview: boolean
+  ) => {
+    try {
+      const storageKey = `ci_unsynced_${subId}`;
+      const existingRaw = localStorage.getItem(storageKey);
+      const parsed = existingRaw
+        ? (JSON.parse(existingRaw) as Record<string, { val: any; isReview: boolean }>)
+        : {};
+      parsed[qId] = { val, isReview };
+      localStorage.setItem(storageKey, JSON.stringify(parsed));
+    } catch {
+      // Ignore storage quota issues cleanly
+    }
+  };
+
+  const removeUnsyncedFromLocalStorage = (subId: string, qId: string) => {
+    try {
+      const storageKey = `ci_unsynced_${subId}`;
+      const existingRaw = localStorage.getItem(storageKey);
+      if (!existingRaw) return;
+      const parsed = JSON.parse(existingRaw) as Record<string, { val: any; isReview: boolean }>;
+      delete parsed[qId];
+      if (Object.keys(parsed).length === 0) {
+        localStorage.removeItem(storageKey);
+      } else {
+        localStorage.setItem(storageKey, JSON.stringify(parsed));
+      }
+    } catch {
+      // Ignore localStorage cleanup issues
+    }
+  };
+
   const persistAnswerToServer = async (questionId: string, val: any, isReview?: boolean) => {
     if (!submissionId) return;
     const isMarked = isReview !== undefined ? isReview : reviews[questionId] || false;
-    delete pendingSavesRef.current[questionId];
+    pendingSavesRef.current[questionId] = { questionId, val, isReview: isMarked };
+    persistUnsyncedToLocalStorage(submissionId, questionId, val, isMarked);
+    setHasPendingUnsynced(true);
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setIsOnline(false);
+      setSaveStatus('error');
+      return;
+    }
 
     setSaveStatus('saving');
     try {
@@ -808,19 +896,30 @@ export default function TakeExamPage({
       });
 
       if (res.ok) {
-        setSaveStatus('saved');
+        const latestPending = pendingSavesRef.current[questionId];
+        if (!latestPending || JSON.stringify(latestPending.val) === JSON.stringify(val)) {
+          delete pendingSavesRef.current[questionId];
+          removeUnsyncedFromLocalStorage(submissionId, questionId);
+        }
+        const stillPending = Object.keys(pendingSavesRef.current).length > 0;
+        setHasPendingUnsynced(stillPending);
+        setSaveStatus(stillPending ? 'saving' : 'saved');
       } else {
+        setHasPendingUnsynced(true);
         setSaveStatus('error');
         const errData = await res.json().catch(() => null);
         if (errData?.error) {
           setErrorMsg(errData.error);
         }
-        // Immediately resync session state if blocked by pause, suspend, disqualify, or duplicate tab
         if (res.status === 409 || res.status === 403) {
           void refreshLiveSessionState('heartbeat');
         }
       }
     } catch {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setIsOnline(false);
+      }
+      setHasPendingUnsynced(true);
       setSaveStatus('error');
     }
   };
@@ -831,6 +930,10 @@ export default function TakeExamPage({
       clearTimeout(timer);
     }
     saveTimersRef.current = {};
+    if (entries.length === 0) {
+      setHasPendingUnsynced(false);
+      return;
+    }
     await Promise.all(
       entries.map((entry) => persistAnswerToServer(entry.questionId, entry.val, entry.isReview))
     );
@@ -857,7 +960,14 @@ export default function TakeExamPage({
         clearTimeout(saveTimersRef.current[questionId]);
       }
       pendingSavesRef.current[questionId] = { questionId, val, isReview: isMarked };
-      setSaveStatus('saving');
+      persistUnsyncedToLocalStorage(submissionId, questionId, val, isMarked);
+      setHasPendingUnsynced(true);
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setIsOnline(false);
+        setSaveStatus('error');
+      } else {
+        setSaveStatus('saving');
+      }
       saveTimersRef.current[questionId] = setTimeout(() => {
         delete saveTimersRef.current[questionId];
         void persistAnswerToServer(questionId, val, isMarked);
@@ -958,13 +1068,16 @@ export default function TakeExamPage({
 
   if (liveSession?.sessionStatus === 'disqualified') {
     return (
-      <div className="min-h-screen bg-[#FAFAFA] flex flex-col justify-center items-center p-4 sm:p-6">
-        <header className="w-full max-w-xl flex items-center justify-between pb-6">
-          <CodeImpactLogo size="md" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-red-700 bg-red-50 px-2.5 py-1 rounded-full border border-red-200">
-            Attempt Disqualified
-          </span>
+      <div className="min-h-screen bg-[#FAFAFA] flex flex-col">
+        <header className="bg-[#0A1A2B] border-b border-[#18314E] text-white py-3.5 px-6">
+          <div className="max-w-xl mx-auto flex items-center justify-between">
+            <CodeImpactLogo size="sm" theme="dark" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-red-200 bg-red-500/20 px-2.5 py-1 rounded-full border border-red-400/40">
+              Attempt Disqualified
+            </span>
+          </div>
         </header>
+        <div className="flex-1 flex flex-col justify-center items-center p-4 sm:p-6">
         <Card className="max-w-xl w-full border-red-200 shadow-md bg-white overflow-hidden">
           <CardHeader className="bg-gradient-to-r from-red-800 to-rose-900 text-white p-6 text-center">
             <div className="w-12 h-12 bg-white/10 rounded-full flex items-center justify-center mx-auto mb-3">
@@ -990,6 +1103,7 @@ export default function TakeExamPage({
             </Link>
           </CardContent>
         </Card>
+        </div>
       </div>
     );
   }
@@ -1012,13 +1126,16 @@ export default function TakeExamPage({
     const candidateRef = submissionReceipt.studentReference || submissionReceipt.studentId || '';
 
     return (
-      <div className="min-h-screen bg-[#FAFAFA] flex flex-col justify-center items-center p-4 sm:p-6">
-        <header className="w-full max-w-xl flex items-center justify-between pb-6">
-          <CodeImpactLogo size="md" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-green-700 bg-green-50 px-2.5 py-1 rounded-full border border-green-200">
-            {submissionOutcomeLabel}
-          </span>
+      <div className="min-h-screen bg-[#FAFAFA] flex flex-col">
+        <header className="bg-[#0A1A2B] border-b border-[#18314E] text-white py-3.5 px-6">
+          <div className="max-w-xl mx-auto flex items-center justify-between">
+            <CodeImpactLogo size="sm" theme="dark" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-emerald-200 bg-emerald-500/20 px-2.5 py-1 rounded-full border border-emerald-400/40">
+              {submissionOutcomeLabel}
+            </span>
+          </div>
         </header>
+        <div className="flex-1 flex flex-col justify-center items-center p-4 sm:p-6">
 
         <Card className="max-w-xl w-full border-gray-200 shadow-md bg-white overflow-hidden">
           <CardHeader className="bg-gradient-to-r from-emerald-800 to-teal-900 text-white p-6 sm:p-8 text-center">
@@ -1083,10 +1200,16 @@ export default function TakeExamPage({
               <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 space-y-2 text-xs text-amber-950">
                 <div className="flex items-center gap-2 font-bold text-amber-900 text-sm">
                   <Clock className="w-4 h-4 text-amber-600" />
-                  Practical Coding Assessment Pending
+                  {session?.questions.some((q) => q.type === 'descriptive') &&
+                  !session?.questions.some((q) => q.type === 'practical')
+                    ? 'Instructor Evaluation Pending'
+                    : 'Manual Assessment Pending'}
                 </div>
                 <p className="leading-relaxed text-amber-900/90">
-                  Your objective questions have been recorded. Your practical coding challenges require personal review and rubric evaluation by your instructor.
+                  {session?.questions.some((q) => q.type === 'descriptive') &&
+                  !session?.questions.some((q) => q.type === 'practical')
+                    ? 'Your objective questions have been recorded. Your written descriptive response requires personal review and rubric grading by your instructor.'
+                    : 'Your objective questions have been recorded. Your practical or written responses require personal review and rubric evaluation by your instructor.'}
                 </p>
                 <p className="leading-relaxed text-amber-900/90">
                   Once your instructor finalizes and publishes the results, you can access your comprehensive scorecard at the <strong>Result Portal</strong> using your <strong>Student Reference Number</strong> and <strong>Private Access Code</strong>.
@@ -1118,6 +1241,7 @@ export default function TakeExamPage({
             </div>
           </CardContent>
         </Card>
+        </div>
       </div>
     );
   }
@@ -1161,12 +1285,12 @@ export default function TakeExamPage({
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
       {/* Top Header Bar */}
-      <header className="border-b border-gray-200 bg-white sticky top-0 z-30 shadow-xs">
+      <header className="bg-[#0A1A2B] border-b border-[#18314E] text-white sticky top-0 z-30 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <CodeImpactLogo size="sm" />
-            <div className="hidden md:block h-5 w-px bg-gray-200" />
-            <span className="hidden md:block text-sm font-semibold text-gray-800 truncate max-w-xs">
+          <div className="flex items-center gap-4 min-w-0">
+            <CodeImpactLogo size="sm" theme="dark" />
+            <div className="hidden md:block h-5 w-px bg-white/20 shrink-0" />
+            <span className="hidden md:block text-sm font-semibold text-slate-100 truncate max-w-xs">
               {session.title}
             </span>
           </div>
@@ -1174,11 +1298,11 @@ export default function TakeExamPage({
           {/* Center: Countdown Timer */}
           <div
             className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg font-mono text-sm font-bold border transition-colors ${secondsRemaining < 300
-              ? 'bg-red-50 text-red-600 border-red-200 animate-pulse'
-              : 'bg-gray-50 text-gray-800 border-gray-200'
+              ? 'bg-red-500/20 text-red-100 border-red-400 animate-pulse'
+              : 'bg-white/10 text-white border-white/15'
               }`}
           >
-            <Clock className={`w-4 h-4 ${secondsRemaining < 300 ? 'text-red-500' : 'text-[#005075]'}`} />
+            <Clock className={`w-4 h-4 ${secondsRemaining < 300 ? 'text-red-300' : 'text-[#FF5800]'}`} />
             <span>{formatTimeRemaining(secondsRemaining)}</span>
           </div>
 
@@ -1190,8 +1314,8 @@ export default function TakeExamPage({
                 onClick={() => void requestBrowserFullscreen()}
                 title={isFullscreen ? 'Fullscreen Focus Active' : 'Click to enter Fullscreen Focus Mode'}
                 className={`hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border transition-colors ${isFullscreen
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                  ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                  : 'bg-amber-400/20 text-amber-100 border-amber-300/50 hover:bg-amber-400/30'
                   }`}
               >
                 {isFullscreen ? <Maximize2 className="w-3 h-3" /> : <Minimize2 className="w-3 h-3" />}
@@ -1200,20 +1324,43 @@ export default function TakeExamPage({
             )}
 
             <span
-              className={`hidden sm:inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-full border ${isOnline
-                ? 'bg-slate-50 text-slate-600 border-slate-200'
-                : 'bg-amber-50 text-amber-800 border-amber-300'
-                }`}
+              className={`hidden sm:inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full border ${
+                !isOnline || saveStatus === 'error' || hasPendingUnsynced
+                  ? 'bg-amber-400/20 text-amber-100 border-amber-300/50'
+                  : 'bg-white/10 text-slate-100 border-white/15'
+              }`}
             >
-              {isOnline ? <Wifi className="w-3 h-3 text-emerald-600" /> : <WifiOff className="w-3 h-3 text-amber-600" />}
-              {saveStatus === 'saving' ? 'Saving...' : isOnline ? 'Synced' : 'Offline'}
+              {isOnline ? <Wifi className="w-3 h-3 text-emerald-400" /> : <WifiOff className="w-3 h-3 text-amber-300" />}
+              {!isOnline
+                ? hasPendingUnsynced
+                  ? 'Offline (Unsynced)'
+                  : 'Offline'
+                : saveStatus === 'saving'
+                ? 'Saving...'
+                : saveStatus === 'error'
+                ? 'Save Failed'
+                : hasPendingUnsynced
+                ? 'Sync Pending'
+                : 'Synced'}
             </span>
+
+            {isOnline && saveStatus === 'error' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void flushPendingSaves()}
+                className="h-7 px-2.5 text-[11px] bg-amber-400/20 border-amber-300/60 text-amber-100 hover:bg-amber-400/30"
+              >
+                Retry Save
+              </Button>
+            )}
 
             <Button
               size="sm"
               variant="destructive"
               disabled={Boolean(liveSession && !liveSession.canSubmit)}
-              className="gap-1.5 font-semibold text-xs"
+              className="gap-1.5 font-semibold text-xs bg-[#FF5800] hover:bg-[#e04d00] border-none text-white"
               onClick={() => setShowConfirmModal(true)}
             >
               <Send className="w-3.5 h-3.5" /> Submit Exam
@@ -1229,7 +1376,7 @@ export default function TakeExamPage({
             <div className="flex items-center gap-2 font-medium">
               <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
               <span>
-                Network disconnection detected. Previously saved answers remain intact, and your session will automatically reconnect when connectivity returns.
+                You are currently offline. Your previously confirmed answers are safe on the server, and new typing stays queued in this browser until connectivity returns.
               </span>
             </div>
           </div>
@@ -1269,13 +1416,24 @@ export default function TakeExamPage({
               <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
               <span>{errorMsg}</span>
             </div>
-            <button
-              type="button"
-              className="text-[11px] underline opacity-80 hover:opacity-100"
-              onClick={() => setErrorMsg(null)}
-            >
-              Dismiss
-            </button>
+            <div className="flex items-center gap-3">
+              {isOnline && (saveStatus === 'error' || hasPendingUnsynced) && (
+                <button
+                  type="button"
+                  className="text-[11px] font-semibold underline text-red-800 hover:text-red-950"
+                  onClick={() => void flushPendingSaves()}
+                >
+                  Retry Save
+                </button>
+              )}
+              <button
+                type="button"
+                className="text-[11px] underline opacity-80 hover:opacity-100"
+                onClick={() => setErrorMsg(null)}
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1470,40 +1628,85 @@ export default function TakeExamPage({
                             {secAnsweredCount}/{secQuestions.length}
                           </span>
                         </div>
-                        <div className="grid grid-cols-4 gap-1.5">
-                          {secQuestions.map(({ q, idx }) => {
-                            const isCurrent = idx === currentIndex;
-                            const isAnswered = isAnswerPopulated(answers[q.id]);
-                            const isReview = reviews[q.id];
+                        {secQuestions.some(({ q }) => q.type === 'descriptive') ? (
+                          <div className="space-y-1.5">
+                            {secQuestions.map(({ q, idx }) => {
+                              const isCurrent = idx === currentIndex;
+                              const isAnswered = isAnswerPopulated(answers[q.id]);
+                              const isReview = reviews[q.id];
 
-                            let btnStyle = 'bg-white text-gray-700 border-gray-200 hover:border-gray-400';
-                            if (isReview) {
-                              btnStyle = 'bg-amber-50 text-amber-700 border-amber-300 font-bold';
-                            } else if (isAnswered) {
-                              btnStyle = 'bg-green-50 text-green-700 border-green-300 font-semibold';
-                            }
+                              let rowStyle =
+                                'bg-white text-gray-700 border-gray-200 hover:border-gray-400';
+                              if (isReview) {
+                                rowStyle = 'bg-amber-50 text-amber-800 border-amber-300 font-semibold';
+                              } else if (isAnswered) {
+                                rowStyle = 'bg-green-50 text-green-800 border-green-300 font-semibold';
+                              }
 
-                            if (isCurrent) {
-                              btnStyle += ' ring-2 ring-[#FF5800] ring-offset-1 border-[#FF5800] font-extrabold text-[#05192F]';
-                            }
+                              if (isCurrent) {
+                                rowStyle +=
+                                  ' ring-2 ring-[#FF5800] ring-offset-1 border-[#FF5800] font-bold text-[#05192F]';
+                              }
 
-                            return (
-                              <button
-                                key={q.id}
-                                onClick={() => {
-                                  setCurrentIndex(idx);
-                                  setIsMobilePaletteOpen(false);
-                                }}
-                                className={`h-8 rounded-lg border text-xs flex items-center justify-center transition-all relative ${btnStyle}`}
-                              >
-                                {idx + 1}
-                                {isReview && (
-                                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-500" />
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
+                              return (
+                                <button
+                                  key={q.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setCurrentIndex(idx);
+                                    setIsMobilePaletteOpen(false);
+                                  }}
+                                  className={`w-full px-2.5 py-2 rounded-lg border text-left text-[11px] flex items-center justify-between gap-2 transition-all relative ${rowStyle}`}
+                                >
+                                  <span className="truncate">
+                                    Q{idx + 1} — {q.shortTitle || q.concept}
+                                  </span>
+                                  <span className="shrink-0 text-[10px] font-mono opacity-80">
+                                    {q.marks}m
+                                  </span>
+                                  {isReview && (
+                                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-500" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {secQuestions.map(({ q, idx }) => {
+                              const isCurrent = idx === currentIndex;
+                              const isAnswered = isAnswerPopulated(answers[q.id]);
+                              const isReview = reviews[q.id];
+
+                              let btnStyle = 'bg-white text-gray-700 border-gray-200 hover:border-gray-400';
+                              if (isReview) {
+                                btnStyle = 'bg-amber-50 text-amber-700 border-amber-300 font-bold';
+                              } else if (isAnswered) {
+                                btnStyle = 'bg-green-50 text-green-700 border-green-300 font-semibold';
+                              }
+
+                              if (isCurrent) {
+                                btnStyle += ' ring-2 ring-[#FF5800] ring-offset-1 border-[#FF5800] font-extrabold text-[#05192F]';
+                              }
+
+                              return (
+                                <button
+                                  key={q.id}
+                                  onClick={() => {
+                                    setCurrentIndex(idx);
+                                    setIsMobilePaletteOpen(false);
+                                  }}
+                                  className={`h-8 rounded-lg border text-xs flex items-center justify-center transition-all relative ${btnStyle}`}
+                                >
+                                  {idx + 1}
+                                  {isReview && (
+                                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-500" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -1598,6 +1801,11 @@ export default function TakeExamPage({
                 <span className="text-base font-extrabold text-gray-900">
                   Question {currentIndex + 1} of {totalQuestions}
                 </span>
+                {currentQuestion.shortTitle && (
+                  <Badge variant="outline" className="text-[10px] font-semibold bg-blue-50 text-[#005075] border-blue-200">
+                    {currentQuestion.shortTitle}
+                  </Badge>
+                )}
                 <Badge variant="outline" className="uppercase text-[10px]">
                   {currentQuestion.domain}
                 </Badge>
@@ -1635,8 +1843,9 @@ export default function TakeExamPage({
               {/* Type 1: Single-Choice MCQ */}
               {currentQuestion.type === 'single-choice' && currentQuestion.options && (
                 <div className="space-y-3">
-                  {currentQuestion.options.map((opt) => {
+                  {currentQuestion.options.map((opt, optIdx) => {
                     const isSelected = answers[currentQuestion.id] === opt.id;
+                    const displayLabel = ['A', 'B', 'C', 'D', 'E', 'F'][optIdx] || opt.id;
                     return (
                       <label
                         key={opt.id}
@@ -1653,7 +1862,7 @@ export default function TakeExamPage({
                           {isSelected && <span className="w-2 h-2 rounded-full bg-white" />}
                         </div>
                         <div className="text-sm font-medium text-gray-800 flex-1 leading-relaxed">
-                          <span className="font-bold mr-2 text-gray-500">{opt.id}.</span>
+                          <span className="font-bold mr-2 text-gray-500">{displayLabel}.</span>
                           <InlineContent text={opt.text} />
                         </div>
                       </label>
@@ -1668,11 +1877,12 @@ export default function TakeExamPage({
                   <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 p-2.5 rounded-lg mb-3">
                     Select all that apply. All-or-nothing scoring applies: select all correct choices and no incorrect ones.
                   </p>
-                  {currentQuestion.options.map((opt) => {
+                  {currentQuestion.options.map((opt, optIdx) => {
                     const selectedList: string[] = Array.isArray(answers[currentQuestion.id])
                       ? answers[currentQuestion.id]
                       : [];
                     const isSelected = selectedList.includes(opt.id);
+                    const displayLabel = ['A', 'B', 'C', 'D', 'E', 'F'][optIdx] || opt.id;
 
                     return (
                       <label
@@ -1692,7 +1902,7 @@ export default function TakeExamPage({
                           {isSelected && <span className="text-xs font-bold">✓</span>}
                         </div>
                         <div className="text-sm font-medium text-gray-800 flex-1 leading-relaxed">
-                          <span className="font-bold mr-2 text-gray-500">{opt.id}.</span>
+                          <span className="font-bold mr-2 text-gray-500">{displayLabel}.</span>
                           <InlineContent text={opt.text} />
                         </div>
                       </label>
@@ -1706,8 +1916,9 @@ export default function TakeExamPage({
                 <div>
                   {currentQuestion.options ? (
                     <div className="space-y-3">
-                      {currentQuestion.options.map((opt) => {
+                      {currentQuestion.options.map((opt, optIdx) => {
                         const isSelected = answers[currentQuestion.id] === opt.id;
+                        const displayLabel = ['A', 'B', 'C', 'D', 'E', 'F'][optIdx] || opt.id;
                         return (
                           <label
                             key={opt.id}
@@ -1724,7 +1935,7 @@ export default function TakeExamPage({
                               {isSelected && <span className="w-2 h-2 rounded-full bg-white" />}
                             </div>
                             <div className="text-sm font-medium text-gray-800 flex-1 leading-relaxed">
-                              <span className="font-bold mr-2 text-gray-500">{opt.id}.</span>
+                              <span className="font-bold mr-2 text-gray-500">{displayLabel}.</span>
                               <InlineContent text={opt.text} />
                             </div>
                           </label>
@@ -1917,9 +2128,6 @@ export default function TakeExamPage({
                     <div className="flex flex-col border border-gray-300 rounded-xl overflow-hidden bg-gray-900">
                       <div className="px-3 py-1.5 bg-gray-800 text-[11px] font-mono text-gray-300 flex items-center justify-between">
                         <span>{practicalTab.toUpperCase()} Editor</span>
-                        <span className="text-gray-500 text-[10px]">
-                          {saveStatus === 'saving' ? 'Saving...' : 'Autosaved'}
-                        </span>
                       </div>
                       <textarea
                         aria-label={`${practicalTab.toUpperCase()} Code Editor`}
@@ -1945,6 +2153,83 @@ export default function TakeExamPage({
                   </div>
                 </div>
               )}
+
+              {/* Type 9: Descriptive Written Response (Minimal Focused UX) */}
+              {currentQuestion.type === 'descriptive' && (() => {
+                const descriptiveText =
+                  typeof answers[currentQuestion.id] === 'string'
+                    ? (answers[currentQuestion.id] as string)
+                    : '';
+                const maxChars =
+                  typeof currentQuestion.maxCharacters === 'number' &&
+                  currentQuestion.maxCharacters > 0
+                    ? currentQuestion.maxCharacters
+                    : undefined;
+                const isAtCharLimit = Boolean(maxChars && descriptiveText.length >= maxChars);
+                const isExpandedQuestion = currentQuestion.marks >= 10;
+
+                return (
+                  <div className="space-y-4">
+                    {currentQuestion.instructions && currentQuestion.instructions.length > 0 && (
+                      <div className="rounded-xl bg-blue-50/70 border border-blue-200 px-4 py-3 space-y-1 text-xs text-blue-950">
+                        <div className="font-bold text-blue-900 uppercase tracking-wider text-[11px]">
+                          Answer Guidance
+                        </div>
+                        <ul className="list-disc list-inside space-y-1 text-blue-900/90 leading-relaxed">
+                          {currentQuestion.instructions.map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
+                      <label
+                        htmlFor={`descriptive-${currentQuestion.id}`}
+                        className="block text-xs font-bold text-gray-700 uppercase tracking-wider"
+                      >
+                        Your Written Response
+                      </label>
+                      <textarea
+                        id={`descriptive-${currentQuestion.id}`}
+                        aria-label="Descriptive Written Response"
+                        rows={isExpandedQuestion ? 9 : 6}
+                        maxLength={maxChars}
+                        disabled={Boolean(liveSession && !liveSession.canEditAnswers)}
+                        value={descriptiveText}
+                        onChange={(e) => {
+                          const rawVal = e.target.value;
+                          const cappedVal =
+                            maxChars && rawVal.length > maxChars
+                              ? rawVal.slice(0, maxChars)
+                              : rawVal;
+                          void saveAnswer(currentQuestion.id, cappedVal, undefined, {
+                            debounceMs: 300,
+                          });
+                        }}
+                        placeholder={
+                          currentQuestion.responsePlaceholder || 'Write your response here...'
+                        }
+                        className={`w-full ${
+                          isExpandedQuestion ? 'min-h-[215px]' : 'min-h-[155px]'
+                        } p-3.5 bg-white border border-gray-300 rounded-xl text-sm text-gray-900 leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 resize-y disabled:bg-gray-100 disabled:cursor-not-allowed`}
+                      />
+                      {(currentQuestion.suggestedWords || isAtCharLimit) && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500">
+                          {currentQuestion.suggestedWords && (
+                            <span>Suggested guide: around {currentQuestion.suggestedWords} words.</span>
+                          )}
+                          {isAtCharLimit && maxChars && (
+                            <span role="status" className="text-amber-700 font-medium">
+                              Maximum limit of {maxChars} characters reached.
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </Card>
 

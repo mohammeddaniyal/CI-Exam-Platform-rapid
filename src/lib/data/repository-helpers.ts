@@ -5,10 +5,13 @@ import {
   ExamBuilderQuestionSummary,
   ExamFocusModeConfig,
   ExamSection,
+  ExamSession,
+  ExamSessionListItem,
   ExamSubmission,
   InstructorSubmissionAuditSummary,
   InstructorSubmissionExamMeta,
   PracticalGradeRecord,
+  PublicSessionSummary,
   SanitizedQuestion,
   SessionEvent,
   SessionStatus,
@@ -30,6 +33,8 @@ import {
   summarizeExamBlueprint,
 } from '@/data/exam-blueprint';
 import { SAMPLE_QUESTIONS } from '@/data/sample-questions';
+import { ALL_BBA_QUESTIONS, BBA_QUESTIONS } from '@/data/bba-questions';
+import { BBA_EXAM_ID, BBA_LEGACY_EXAM_ID } from '@/data/bba-exam-blueprint';
 import {
   DEFAULT_FOCUS_MODE_CONFIG,
   DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
@@ -43,7 +48,12 @@ import { evaluateSubmission } from '@/lib/evaluation/evaluator';
 import { ExamRepositoryError, SubmissionSessionSnapshot } from './repository-types';
 
 export const DEFAULT_EXAM_ID = 'exam-html-css-foundations';
+export { BBA_EXAM_ID, BBA_LEGACY_EXAM_ID };
 export const MAX_STUDENT_ANSWER_BYTES = 64 * 1024; // 64 KB cap per saved answer payload
+
+export function isManualGradedQuestionType(type: Question['type']): boolean {
+  return type === 'practical' || type === 'descriptive';
+}
 
 /**
  * Validates question membership, payload size, and per-type schema for student answers.
@@ -182,6 +192,26 @@ export function validateAndSanitizeStudentAnswer(
       };
     }
 
+    case 'descriptive': {
+      if (typeof raw !== 'string') {
+        throw new ExamRepositoryError('Invalid descriptive answer format.', 400);
+      }
+      const configuredMax =
+        typeof question.maxCharacters === 'number' && question.maxCharacters > 0
+          ? question.maxCharacters
+          : undefined;
+      const limit = configuredMax ?? 50000;
+      if (raw.length > limit) {
+        throw new ExamRepositoryError(
+          configuredMax
+            ? `Descriptive answer exceeds the maximum limit of ${configuredMax} characters.`
+            : 'Invalid descriptive answer format.',
+          400
+        );
+      }
+      return { questionId, value: raw, markedForReview: answer.markedForReview };
+    }
+
     default:
       throw new ExamRepositoryError('Unsupported question type.', 400);
   }
@@ -199,7 +229,7 @@ export function getMissingPracticalGradeIds(
   const requiredPracticalIds: string[] = [];
   for (const qId of getAllQuestionIds(exam)) {
     const q = questionLookup.get(qId);
-    if (q?.type === 'practical') {
+    if (q && isManualGradedQuestionType(q.type)) {
       requiredPracticalIds.push(qId);
     }
   }
@@ -245,7 +275,78 @@ export function buildStaticQuestionMap(): Map<string, Question> {
   for (const q of SAMPLE_QUESTIONS) {
     map.set(q.id, { ...q });
   }
+  for (const q of ALL_BBA_QUESTIONS) {
+    map.set(q.id, { ...q });
+  }
   return map;
+}
+
+export function fisherYatesShuffle<T>(items: readonly T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1);
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+  return copy;
+}
+
+export function buildAttemptShuffleOrders(
+  exam: Exam,
+  questionLookup: Map<string, Question>
+): {
+  questionOrder: Record<string, string[]>;
+  optionOrder: Record<string, string[]>;
+} {
+  const questionOrder: Record<string, string[]> = {};
+  const optionOrder: Record<string, string[]> = {};
+
+  const orderedSections = [...(exam.sections || [])].sort((a, b) => a.order - b.order);
+  for (const sec of orderedSections) {
+    questionOrder[sec.id] = fisherYatesShuffle(sec.questionIds);
+    for (const qId of sec.questionIds) {
+      const q = questionLookup.get(qId);
+      if (q?.options && q.options.length > 1) {
+        optionOrder[q.id] = fisherYatesShuffle(q.options.map((o) => o.id));
+      }
+    }
+  }
+
+  if (orderedSections.length === 0 && exam.questionIds && exam.questionIds.length > 0) {
+    questionOrder.__default__ = fisherYatesShuffle(exam.questionIds);
+    for (const qId of exam.questionIds) {
+      const q = questionLookup.get(qId);
+      if (q?.options && q.options.length > 1) {
+        optionOrder[q.id] = fisherYatesShuffle(q.options.map((o) => o.id));
+      }
+    }
+  }
+
+  return { questionOrder, optionOrder };
+}
+
+function mergeOrderedIds(canonicalIds: string[], persistedOrder?: string[]): string[] {
+  if (!Array.isArray(persistedOrder) || persistedOrder.length === 0) {
+    return canonicalIds;
+  }
+  const canonicalSet = new Set(canonicalIds);
+  const seen = new Set<string>();
+  const resolved: string[] = [];
+
+  for (const id of persistedOrder) {
+    if (canonicalSet.has(id) && !seen.has(id)) {
+      resolved.push(id);
+      seen.add(id);
+    }
+  }
+  for (const id of canonicalIds) {
+    if (!seen.has(id)) {
+      resolved.push(id);
+      seen.add(id);
+    }
+  }
+  return resolved;
 }
 
 export function hasDefaultExamBlueprintMismatch(existing?: Exam): boolean {
@@ -349,15 +450,27 @@ export function filterUnusedBankQuestions(allQuestions: Question[]): Question[] 
 
 export function buildStudentExamPayloadFromExam(
   exam: Exam,
-  questionLookup: Map<string, Question>
+  questionLookup: Map<string, Question>,
+  submission?: ExamSubmission
 ): StudentExamSession | null {
-  if (exam.status !== 'published') {
+  const belongsToClosedAttempt = Boolean(submission && submission.examId === exam.id);
+  if (exam.status !== 'published' && !belongsToClosedAttempt) {
     return null;
   }
 
   const config = normalizeExamSessionConfig(exam);
   const availability = checkExamAvailability(exam);
-  const allQIds = getAllQuestionIds(exam);
+  const sortedSections = [...(exam.sections || [])].sort((a, b) => a.order - b.order);
+  const orderedSections: ExamSection[] = sortedSections.map((sec) => ({
+    ...sec,
+    questionIds: mergeOrderedIds(sec.questionIds, submission?.questionOrder?.[sec.id]),
+  }));
+
+  const allQIds =
+    orderedSections.length > 0
+      ? orderedSections.flatMap((sec) => sec.questionIds)
+      : mergeOrderedIds(getAllQuestionIds(exam), submission?.questionOrder?.__default__);
+
   const sanitizedQuestions: SanitizedQuestion[] = [];
 
   for (const qId of allQIds) {
@@ -372,6 +485,21 @@ export function buildStudentExamPayloadFromExam(
       }));
     }
 
+    let orderedOptions = q.options?.map((o) => ({ id: o.id, text: o.text }));
+    if (orderedOptions && orderedOptions.length > 1) {
+      const persistedOptOrder = submission?.optionOrder?.[q.id];
+      if (Array.isArray(persistedOptOrder) && persistedOptOrder.length > 0) {
+        const optMap = new Map(orderedOptions.map((o) => [o.id, o]));
+        const orderedIds = mergeOrderedIds(
+          orderedOptions.map((o) => o.id),
+          persistedOptOrder
+        );
+        orderedOptions = orderedIds
+          .map((optId) => optMap.get(optId))
+          .filter((opt): opt is { id: string; text: string } => Boolean(opt));
+      }
+    }
+
     sanitizedQuestions.push({
       id: q.id,
       domain: q.domain,
@@ -381,9 +509,14 @@ export function buildStudentExamPayloadFromExam(
       difficulty: q.difficulty,
       marks: q.marks,
       statement: q.statement,
+      ...(q.shortTitle ? { shortTitle: q.shortTitle } : {}),
+      ...(q.instructions ? { instructions: [...q.instructions] } : {}),
+      ...(q.responsePlaceholder ? { responsePlaceholder: q.responsePlaceholder } : {}),
+      ...(q.suggestedWords ? { suggestedWords: q.suggestedWords } : {}),
+      ...(typeof q.maxCharacters === 'number' ? { maxCharacters: q.maxCharacters } : {}),
       codeSnippet: q.codeSnippet,
       codeLanguage: q.codeLanguage,
-      options: q.options?.map((o) => ({ id: o.id, text: o.text })),
+      options: orderedOptions,
       matchingPairs: q.matchingPairs?.map((m) => ({ id: m.id, left: m.left, right: m.right })),
       orderingItems: sanitizedOrdering,
       starterCode: q.starterCode,
@@ -391,6 +524,7 @@ export function buildStudentExamPayloadFromExam(
       starterCss: q.starterCss,
       practicalCriteria: q.practicalCriteria?.map((c) => ({
         id: c.id,
+        ...(c.title ? { title: c.title } : {}),
         description: c.description,
         marks: c.marks,
       })),
@@ -404,7 +538,7 @@ export function buildStudentExamPayloadFromExam(
     instructions: exam.instructions,
     durationMinutes: exam.durationMinutes,
     totalMarks: exam.totalMarks,
-    sections: exam.sections,
+    sections: orderedSections,
     questions: sanitizedQuestions,
     accessEnabled: config.accessEnabled,
     startsAt: exam.startsAt,
@@ -512,14 +646,14 @@ export function validatePracticalCriteriaMarks(
 
   for (const c of criteriaList) {
     const awarded = criteriaMarks[c.id] ?? 0;
-    if (typeof awarded !== 'number' || Number.isNaN(awarded) || awarded < 0) {
+    if (typeof awarded !== 'number' || !Number.isFinite(awarded) || awarded < 0) {
       throw new Error(
-        `Invalid mark for criterion "${c.description}". Must be a non-negative number.`
+        `Invalid mark for criterion "${c.title || c.description}". Must be a non-negative number.`
       );
     }
     if (awarded > c.marks) {
       throw new Error(
-        `Awarded mark (${awarded}) exceeds maximum criterion marks (${c.marks}) for "${c.description}".`
+        `Awarded mark (${awarded}) exceeds maximum criterion marks (${c.marks}) for "${c.title || c.description}".`
       );
     }
     totalAwarded += awarded;
@@ -563,6 +697,11 @@ export function buildSubmissionListSummary(sub: ExamSubmission): SubmissionListS
   return {
     id: sub.id,
     examId: sub.examId,
+    ...(sub.isDemo ? { isDemo: true } : {}),
+    examSessionId: sub.examSessionId,
+    studentProfileId: sub.studentProfileId,
+    studentVerificationStatus: sub.studentVerificationStatus,
+    enrollmentNumber: sub.enrollmentNumber,
     studentReference: sub.studentReference,
     studentName: sub.studentName,
     studentEmail: sub.studentEmail,
@@ -575,6 +714,7 @@ export function buildSubmissionListSummary(sub: ExamSubmission): SubmissionListS
     sessionStatus: sub.sessionStatus,
     flaggedForReview: sub.flaggedForReview,
     violationCount: sub.violationCount,
+    recoveryAuthorizedAt: sub.recoveryAuthorizedAt,
     marksObtained: sub.marksObtained,
     autoMarksObtained: sub.autoMarksObtained,
     manualMarksObtained: sub.manualMarksObtained,
@@ -635,10 +775,13 @@ export function buildInstructorSubmissionDetailPayload(
       const fullReport = evaluateSubmissionAgainstExam(submission, rawExam, questionLookup);
       const results: QuestionEvaluationResult[] = fullReport.questionResults || [];
       const practicalQuestions = results.filter((q) => q.type === 'practical');
+      const descriptiveQuestions = results.filter((q) => q.type === 'descriptive');
       auditSummary = {
         sectionSummaries: fullReport.sectionSummaries || [],
         practicalQuestions,
-        objectiveQuestionCount: results.length - practicalQuestions.length,
+        descriptiveQuestions,
+        objectiveQuestionCount:
+          results.length - practicalQuestions.length - descriptiveQuestions.length,
       };
     } catch {
       // Report generation may fail if questions are not found
@@ -688,5 +831,65 @@ export function computeMonitorOverview(sessions: Array<{ sessionStatus: SessionS
     expiredCount: sessions.filter((s) => s.sessionStatus === 'expired').length,
     disqualifiedCount: sessions.filter((s) => s.sessionStatus === 'disqualified').length,
     withViolationsCount: sessions.filter((s) => (s.violationCount ?? 0) > 0).length,
+  };
+}
+
+export function buildExamSessionListItem(
+  session: ExamSession,
+  meta: {
+    examTitle: string;
+    instructorName: string;
+    submissions: ExamSubmission[];
+  }
+): ExamSessionListItem {
+  const sessionSubs = meta.submissions.filter((s) => s.examSessionId === session.id);
+  const submittedCount = sessionSubs.filter(
+    (s) =>
+      s.status === 'submitted' ||
+      s.status === 'evaluated' ||
+      s.sessionStatus === 'submitted' ||
+      s.sessionStatus === 'force_submitted' ||
+      s.sessionStatus === 'expired'
+  ).length;
+
+  return {
+    id: session.id,
+    examId: session.examId,
+    ...(session.isDemo ? { isDemo: true } : {}),
+    examTitle: meta.examTitle,
+    instructorId: session.instructorId,
+    instructorName: meta.instructorName,
+    title: session.title,
+    durationMinutes: session.durationMinutes,
+    status: session.status,
+    allowReentry: Boolean(session.allowReentry),
+    focusMode: session.focusMode,
+    submissionCount: sessionSubs.length,
+    submittedCount,
+    createdAt: session.createdAt,
+    updatedAt: session.updatedAt,
+    startedAt: session.startedAt,
+    closedAt: session.closedAt,
+  };
+}
+
+export function buildPublicSessionSummary(
+  session: ExamSession,
+  exam: Exam,
+  instructorName: string
+): PublicSessionSummary {
+  return {
+    sessionId: session.id,
+    examId: exam.id,
+    ...(session.isDemo ? { isDemo: true } : {}),
+    examTitle: exam.title,
+    examDescription: exam.description,
+    sessionTitle: session.title,
+    durationMinutes: session.durationMinutes,
+    instructorName,
+    status: session.status,
+    totalMarks: exam.totalMarks,
+    questionCount: getAllQuestionIds(exam).length,
+    focusMode: session.focusMode ?? exam.focusMode,
   };
 }

@@ -11,27 +11,19 @@ import {
   PlusCircle,
   Clock,
   Award,
-  CheckCircle,
-  Copy,
-  ExternalLink,
   Globe,
   Activity,
   Settings,
   PauseCircle,
   PlayCircle,
   ShieldAlert,
+  KeyRound,
 } from 'lucide-react';
 
 export function InstructorExamsClient({ initialExams }: { initialExams: Exam[] }) {
   const router = useRouter();
   const [exams, setExams] = useState<Exam[]>(initialExams);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [togglingPauseId, setTogglingPauseId] = useState<string | null>(null);
-  const [origin, setOrigin] = useState('');
-
-  useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
 
   const refreshExams = async () => {
     try {
@@ -66,13 +58,6 @@ export function InstructorExamsClient({ initialExams }: { initialExams: Exam[] }
     } catch (err) {
       console.error('Failed to publish', err);
     }
-  };
-
-  const copyShareLink = (id: string) => {
-    const url = `${window.location.origin}/exam/${id}`;
-    navigator.clipboard.writeText(url);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
   };
 
   const handleTogglePause = async (exam: Exam) => {
@@ -211,26 +196,15 @@ export function InstructorExamsClient({ initialExams }: { initialExams: Exam[] }
                 </div>
 
                 {exam.status === 'published' && (
-                  <div className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs">
-                    <span className="text-[#05192F] font-mono truncate flex-1">
-                      {origin ? `${origin}/exam/${exam.id}` : `/exam/${exam.id}`}
+                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs">
+                    <span className="text-[#05192F] font-medium">
+                      Invitation-only delivery enabled
                     </span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2 text-xs text-[#005075] hover:bg-slate-200"
-                      onClick={() => copyShareLink(exam.id)}
-                    >
-                      {copiedId === exam.id ? (
-                        <span className="flex items-center gap-1 text-green-700">
-                          <CheckCircle className="w-3.5 h-3.5" /> Copied
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1">
-                          <Copy className="w-3.5 h-3.5" /> Copy
-                        </span>
-                      )}
-                    </Button>
+                    <Link href={`/instructor/sessions?examId=${exam.id}`}>
+                      <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-[#FF5800] hover:bg-orange-50 gap-1">
+                        <KeyRound className="w-3.5 h-3.5" /> Create Session
+                      </Button>
+                    </Link>
                   </div>
                 )}
               </CardContent>
@@ -255,9 +229,9 @@ export function InstructorExamsClient({ initialExams }: { initialExams: Exam[] }
                   </Button>
                 ) : (
                   <div className="flex items-center gap-2 w-full">
-                    <Link href={`/exam/${exam.id}`} target="_blank" className="flex-1">
-                      <Button variant="outline" size="sm" className="w-full gap-1.5 text-xs">
-                        <ExternalLink className="w-3.5 h-3.5" /> Student View
+                    <Link href={`/instructor/sessions?examId=${exam.id}`} className="flex-1">
+                      <Button variant="outline" size="sm" className="w-full gap-1.5 text-xs border-[#FF5800] text-[#FF5800] hover:bg-orange-50">
+                        <KeyRound className="w-3.5 h-3.5" /> Conduct Session
                       </Button>
                     </Link>
                     {exam.status === 'published' && (
@@ -283,14 +257,6 @@ export function InstructorExamsClient({ initialExams }: { initialExams: Exam[] }
                         )}
                       </Button>
                     )}
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => copyShareLink(exam.id)}
-                      title="Copy student examination link"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                    </Button>
                   </div>
                 )}
               </CardFooter>

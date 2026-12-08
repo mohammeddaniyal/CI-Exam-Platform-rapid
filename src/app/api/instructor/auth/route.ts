@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import {
   INSTRUCTOR_AUTH_COOKIE_NAME,
   isInstructorAuthConfigured,
-  isInstructorRequestAuthenticated,
-  verifyInstructorAccessKey,
+  getInstructorSessionFromRequest,
+  resolveInstructorByAccessKey,
   createInstructorSessionToken,
   getInstructorCookieOptions,
   getClientRateLimitKey,
@@ -13,10 +13,11 @@ import {
 } from '@/lib/security/instructor-auth';
 
 export async function GET(request: Request) {
-  const authenticated = await isInstructorRequestAuthenticated(request);
+  const session = await getInstructorSessionFromRequest(request);
   return NextResponse.json({
-    authenticated,
+    authenticated: session.authenticated,
     configured: isInstructorAuthConfigured(),
+    ...(session.instructor ? { instructor: session.instructor } : {}),
   });
 }
 
@@ -54,8 +55,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const valid = await verifyInstructorAccessKey(accessKey);
-    if (!valid) {
+    const resolved = await resolveInstructorByAccessKey(accessKey);
+    if (!resolved.valid) {
       await recordFailedInstructorAuthAttempt(clientKey);
       return NextResponse.json(
         { error: 'Invalid instructor access key.' },
@@ -64,9 +65,14 @@ export async function POST(request: Request) {
     }
 
     await clearInstructorAuthRateLimit(clientKey);
-    const token = await createInstructorSessionToken();
+    const token = await createInstructorSessionToken({
+      instructorId: resolved.instructor?.instructorId,
+    });
 
-    const response = NextResponse.json({ authenticated: true });
+    const response = NextResponse.json({
+      authenticated: true,
+      instructor: resolved.instructor,
+    });
     response.cookies.set(INSTRUCTOR_AUTH_COOKIE_NAME, token, getInstructorCookieOptions());
     return response;
   } catch {

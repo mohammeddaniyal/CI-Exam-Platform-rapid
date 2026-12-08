@@ -1,11 +1,15 @@
 import { SubmissionEvaluationReport, QuestionEvaluationResult, QuestionDomain } from '@/types/question';
 import { Exam } from '@/types/exam';
 import { SAMPLE_QUESTIONS } from '@/data/sample-questions';
+import { ALL_BBA_QUESTIONS } from '@/data/bba-questions';
 
 export type CurriculumTopicGroup =
   | 'HTML Foundations'
   | 'Core CSS & Layout'
-  | 'Interactive & Responsive CSS';
+  | 'Interactive & Responsive CSS'
+  | 'AI Foundations & Prompting'
+  | 'AI in Business & Decision-Making'
+  | 'Office Productivity, Planning & Reporting';
 
 export interface GroupedTopicPerformance {
   topicKey: string;
@@ -228,10 +232,109 @@ const TOPIC_PROFILES: Record<string, CanonicalTopicProfile> = {
     improveText: 'Needs practice defining custom properties and retrieving them via var().',
     recommendationText: 'Practise defining a custom property (such as --brand-color) in :root and applying it via var() from Day 15.',
   },
+  'AI fundamentals': {
+    canonicalKey: 'AI fundamentals',
+    displayTitle: 'AI Fundamentals',
+    parentDescription: 'AI vs traditional software, Generative AI, hallucinations & verification',
+    group: 'AI Foundations & Prompting',
+    lessonRef: 'Module 1',
+    sortOrder: 101,
+    strengthText: 'Understands core AI concepts, Generative AI capabilities, and why AI outputs must be verified.',
+    improveText: 'Review how AI differs from rule-based software and why AI hallucinations require checking.',
+    recommendationText: 'Review AI Fundamentals notes covering Generative AI vs traditional software and verification of AI responses.',
+  },
+  'Prompt engineering': {
+    canonicalKey: 'Prompt engineering',
+    displayTitle: 'Prompt Engineering',
+    parentDescription: 'Writing clear prompts, context, SCOPE framework & iterative refinement',
+    group: 'AI Foundations & Prompting',
+    lessonRef: 'Module 2',
+    sortOrder: 102,
+    strengthText: 'Applies context, the SCOPE strategy, and follow-up prompting effectively.',
+    improveText: 'Review how context, follow-up refinement, and the SCOPE prompting approach improve AI outputs.',
+    recommendationText: 'Practise structuring prompts using SCOPE and refining responses with clear context and follow-up instructions.',
+  },
+  'AI in business': {
+    canonicalKey: 'AI in business',
+    displayTitle: 'AI in Business',
+    parentDescription: 'HR, Marketing, Banking, Retail (Rufus), demand estimation & human ownership',
+    group: 'AI in Business & Decision-Making',
+    lessonRef: 'Module 3',
+    sortOrder: 103,
+    strengthText: 'Identifies practical AI applications across departments while maintaining human decision ownership.',
+    improveText: 'Review department-specific AI use cases and the business owner’s responsibility for final decisions.',
+    recommendationText: 'Review AI use cases across HR, Marketing, Banking, and Operations and practise evaluating human oversight.',
+  },
+  'Excel / Google Sheets and business decisions': {
+    canonicalKey: 'Excel / Google Sheets and business decisions',
+    displayTitle: 'Spreadsheets & Business Decisions',
+    parentDescription: 'Revenue, profit, expenses, break-even, contribution margin & data verification',
+    group: 'AI in Business & Decision-Making',
+    lessonRef: 'Module 4',
+    sortOrder: 104,
+    strengthText: 'Interprets revenue, profit, break-even, contribution margin, and spreadsheet records accurately.',
+    improveText: 'Review core business metrics (revenue, profit, break-even, contribution margin) and data checking.',
+    recommendationText: 'Practise calculating profit, break-even, and contribution margin in Google Sheets and verifying AI insights.',
+  },
+  'AI for office productivity': {
+    canonicalKey: 'AI for office productivity',
+    displayTitle: 'AI for Office Productivity',
+    parentDescription: 'Business emails, resume preparation, ATS systems & meeting summaries',
+    group: 'Office Productivity, Planning & Reporting',
+    lessonRef: 'Module 5',
+    sortOrder: 105,
+    strengthText: 'Uses AI responsibly for professional emails, resumes, ATS awareness, and meeting summaries.',
+    improveText: 'Review email types, verification before sending, ethical resume drafting, and ATS workflows.',
+    recommendationText: 'Review Office Productivity exercises on email verification, truthful resume organisation, and meeting action points.',
+  },
+  'AI for business planning and promotion': {
+    canonicalKey: 'AI for business planning and promotion',
+    displayTitle: 'Business Planning & Promotion',
+    parentDescription: 'Target customers, business plans, targeted promotions, pricing & feasibility',
+    group: 'Office Productivity, Planning & Reporting',
+    lessonRef: 'Module 6',
+    sortOrder: 106,
+    strengthText: 'Evaluates target customers, pricing, promotions, and operational feasibility before acting on AI plans.',
+    improveText: 'Review business plan essentials, cost-based pricing checks, and operational capacity checks.',
+    recommendationText: 'Review Business Planning notes on validating AI pricing and order-capacity estimates against real constraints.',
+  },
+  'AI for business presentations': {
+    canonicalKey: 'AI for business presentations',
+    displayTitle: 'AI for Business Presentations',
+    parentDescription: 'Presentation outlines, Gamma slide generation & clean slide design',
+    group: 'Office Productivity, Planning & Reporting',
+    lessonRef: 'Module 7',
+    sortOrder: 107,
+    strengthText: 'Structures clear presentation outlines, selects Gamma appropriately, and designs readable slides.',
+    improveText: 'Review presentation outlining steps, Gamma use cases, and readable slide design principles.',
+    recommendationText: 'Practise outlining key points first, turning outlines into decks with Gamma, and avoiding cluttered slides.',
+  },
+  'Practical AI toolkit and quick reference': {
+    canonicalKey: 'Practical AI toolkit and quick reference',
+    displayTitle: 'Practical AI Toolkit',
+    parentDescription: 'Choosing Sheets + Gemini and verifying AI-drafted business reports',
+    group: 'Office Productivity, Planning & Reporting',
+    lessonRef: 'Module 8',
+    sortOrder: 108,
+    strengthText: 'Selects appropriate AI tool combinations and verifies figures before sharing reports.',
+    improveText: 'Review when to combine Google Sheets with Gemini and why report figures must be verified.',
+    recommendationText: 'Review the Practical AI Toolkit quick reference for pairing tools with tasks and auditing final outputs.',
+  },
+  'Internship learning report': {
+    canonicalKey: 'Internship learning report',
+    displayTitle: 'Internship Learning Report',
+    parentDescription: 'Practical business explanation covering all five internship rubric areas',
+    group: 'Office Productivity, Planning & Reporting',
+    lessonRef: 'Challenge',
+    sortOrder: 109,
+    strengthText: 'Explains AI and digital skills clearly with practical business examples across all rubric areas.',
+    improveText: 'Strengthen plain-language business explanations and concrete examples across all five toolkit areas.',
+    recommendationText: 'Practise explaining AI, prompting (SCOPE), departmental value, Sheets + Gemini, and verification to a business owner.',
+  },
 };
 
 const QUESTION_SOURCE_MAP = new Map(
-  SAMPLE_QUESTIONS.map((q) => [q.id, q.source?.file || ''])
+  [...SAMPLE_QUESTIONS, ...ALL_BBA_QUESTIONS].map((q) => [q.id, q.source?.file || ''])
 );
 
 function normalizeTopicKey(rawTopic: string): string {
@@ -243,8 +346,17 @@ function resolveFallbackProfile(topicKey: string, domain: QuestionDomain, source
   if (existing) return existing;
 
   const dayMatch = sourceFile?.match(/day-(\d+)/i);
-  const lessonRef = dayMatch ? `Day ${Number(dayMatch[1])}` : 'Curriculum Notes';
-  const group: CurriculumTopicGroup = domain === 'html' ? 'HTML Foundations' : 'Core CSS & Layout';
+  const lessonRef = dayMatch
+    ? `Day ${Number(dayMatch[1])}`
+    : domain === 'business'
+    ? 'Internship Curriculum'
+    : 'Curriculum Notes';
+  const group: CurriculumTopicGroup =
+    domain === 'html'
+      ? 'HTML Foundations'
+      : domain === 'business'
+      ? 'AI in Business & Decision-Making'
+      : 'Core CSS & Layout';
 
   return {
     canonicalKey: topicKey,
@@ -252,10 +364,10 @@ function resolveFallbackProfile(topicKey: string, domain: QuestionDomain, source
     parentDescription: `${domain.toUpperCase()} concepts assessed in this examination`,
     group,
     lessonRef,
-    sortOrder: domain === 'html' ? 20 : 40,
+    sortOrder: domain === 'html' ? 20 : domain === 'business' ? 120 : 40,
     strengthText: `Demonstrated reliable understanding across ${topicKey} questions.`,
     improveText: `Needs further review on ${topicKey} concepts from ${lessonRef}.`,
-    recommendationText: `Review ${topicKey} examples in ${sourceFile || 'your lesson notes'} and practise rewriting the exercises independently.`,
+    recommendationText: `Review ${topicKey} examples in ${sourceFile || 'your lesson notes'} and practise applying the concepts independently.`,
   };
 }
 
@@ -269,15 +381,19 @@ function buildOverallNarrative(
   const passingThreshold = exam.passingPercentage || 60;
   const obj = report.summary.objective;
   const prac = report.summary.practical;
+  const desc = report.summary.descriptive;
+  const hasDescOnly = Boolean(desc && desc.totalQuestions > 0 && (!prac || prac.totalChallenges === 0));
 
   if (report.isPendingReview) {
     const objText = obj
       ? `${obj.correctCount} of ${obj.totalQuestions} objective questions were answered correctly (${obj.marksObtained}/${obj.marksAvailable} marks)`
       : `auto-scored objective sections earned ${report.autoMarksObtained} marks`;
-    const pracText = prac && prac.totalChallenges > 0
+    const manualText = hasDescOnly
+      ? `The written descriptive report (${desc!.marksAvailable} marks) is awaiting instructor review.`
+      : prac && prac.totalChallenges > 0
       ? `All ${prac.submittedCount} of ${prac.totalChallenges} submitted practical coding challenges are awaiting instructor review.`
-      : 'Practical coding tasks are awaiting instructor review.';
-    return `${firstName} has completed the assessment. So far, ${objText}. ${pracText} Final percentage and pass status will be published after instructor grading.`;
+      : 'Manual rubric tasks are awaiting instructor review.';
+    return `${firstName} has completed the assessment. So far, ${objText}. ${manualText} Final percentage and pass status will be published after instructor grading.`;
   }
 
   const isPass = report.passed ?? report.percentage >= passingThreshold;
@@ -285,7 +401,9 @@ function buildOverallNarrative(
   const mainGap = areasToImprove[0]?.displayTitle;
 
   const partSummary =
-    obj && prac && prac.totalChallenges > 0
+    obj && hasDescOnly && desc
+      ? `Scoring combined objective questions (${obj.marksObtained}/${obj.marksAvailable}) and the instructor-graded descriptive report (${desc.marksObtained}/${desc.marksAvailable}).`
+      : obj && prac && prac.totalChallenges > 0
       ? `Scoring was balanced across multiple-choice/objective theory (${obj.marksObtained}/${obj.marksAvailable}) and hands-on coding tasks (${prac.marksObtained}/${prac.marksAvailable}).`
       : `Final score stands at ${report.marksObtained} out of ${report.totalMarks} marks (${report.percentage}%).`;
 
@@ -303,8 +421,10 @@ function buildOverallNarrative(
     ? ` ${firstName} already shows encouraging accuracy in ${topStrength}.`
     : '';
   const targetClause = mainGap
-    ? ` Targeted revision on ${mainGap} and practical coding structure will help reach the ${passingThreshold}% passing standard.`
-    : ` Additional hands-on revision will help bring total marks above the ${passingThreshold}% passing threshold.`;
+    ? hasDescOnly
+      ? ` Targeted revision on ${mainGap} and practical business examples will help reach the ${passingThreshold}% passing standard.`
+      : ` Targeted revision on ${mainGap} and practical coding structure will help reach the ${passingThreshold}% passing standard.`
+    : ` Additional revision will help bring total marks above the ${passingThreshold}% passing threshold.`;
   return `${firstName} scored ${report.marksObtained} out of ${report.totalMarks} (${report.percentage}%), below the ${passingThreshold}% passing requirement. ${partSummary}${boostClause}${targetClause}`;
 }
 

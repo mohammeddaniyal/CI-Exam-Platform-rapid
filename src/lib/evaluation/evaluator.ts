@@ -36,6 +36,9 @@ function isStudentAnswerEmpty(answer?: StudentAnswer, questionType?: Question['t
   if (questionType === 'practical') {
     return isPracticalValueEmpty(answer.value);
   }
+  if (questionType === 'descriptive') {
+    return typeof answer.value !== 'string' || answer.value.trim().length === 0;
+  }
   if (typeof answer.value === 'object') {
     return Object.keys(answer.value).length === 0;
   }
@@ -53,6 +56,7 @@ function scorePracticalCriteria(
     totalAwarded += awarded;
     return {
       criterionId: c.id,
+      ...(c.title ? { title: c.title } : {}),
       description: c.description,
       marksAwarded: awarded,
       maxMarks: c.marks
@@ -89,9 +93,11 @@ export function evaluateAnswer(
 ): QuestionEvaluationResult {
   const marksAvailable = question.marks;
   const isPractical = question.type === 'practical';
-  const gradingType: 'auto' | 'manual' = isPractical ? 'manual' : 'auto';
+  const isDescriptive = question.type === 'descriptive';
+  const isManual = isPractical || isDescriptive;
+  const gradingType: 'auto' | 'manual' = isManual ? 'manual' : 'auto';
 
-  // Handle unanswered / empty submissions cleanly while preserving manual review gate for practicals
+  // Handle unanswered / empty submissions cleanly while preserving manual review gate for practical & descriptive
   if (
     !answer ||
     answer.value === undefined ||
@@ -99,7 +105,7 @@ export function evaluateAnswer(
     answer.value === '' ||
     isStudentAnswerEmpty(answer, question.type)
   ) {
-    if (!isPractical) {
+    if (!isManual) {
       return {
         questionId: question.id,
         type: question.type,
@@ -143,11 +149,15 @@ export function evaluateAnswer(
         isPartiallyCorrect: totalAwarded > 0 && totalAwarded < marksAvailable,
         isPendingReview: false,
         studentAnswer: null,
-        correctAnswer: 'Evaluated against practical rubric criteria by instructor.',
+        correctAnswer: isDescriptive
+          ? 'Evaluated against descriptive rubric criteria by instructor.'
+          : 'Evaluated against practical rubric criteria by instructor.',
         explanation: question.explanation,
         instructorFeedback: practicalGrade.feedback,
         criterionResults,
-        evaluationNotes: `Unattempted practical challenge reviewed: ${totalAwarded} of ${marksAvailable} marks awarded.`
+        evaluationNotes: isDescriptive
+          ? `Unattempted descriptive response reviewed: ${totalAwarded} of ${marksAvailable} marks awarded.`
+          : `Unattempted practical challenge reviewed: ${totalAwarded} of ${marksAvailable} marks awarded.`
       };
     }
 
@@ -166,15 +176,20 @@ export function evaluateAnswer(
       isPartiallyCorrect: false,
       isPendingReview: true,
       studentAnswer: null,
-      correctAnswer: 'Pending instructor review for unattempted practical challenge.',
+      correctAnswer: isDescriptive
+        ? 'Pending instructor review for unattempted descriptive response.'
+        : 'Pending instructor review for unattempted practical challenge.',
       explanation: question.explanation,
       criterionResults: criteriaList.map(c => ({
         criterionId: c.id,
+        ...(c.title ? { title: c.title } : {}),
         description: c.description,
         marksAwarded: 0,
         maxMarks: c.marks
       })),
-      evaluationNotes: 'Practical challenge left unattempted; awaiting instructor confirmation.'
+      evaluationNotes: isDescriptive
+        ? 'Descriptive response left unattempted; awaiting instructor confirmation.'
+        : 'Practical challenge left unattempted; awaiting instructor confirmation.'
     };
   }
 
@@ -501,6 +516,73 @@ export function evaluateAnswer(
       };
     }
 
+    case 'descriptive': {
+      const effectiveGrade = practicalGrade;
+      const submittedText = typeof answer.value === 'string' ? answer.value : String(answer.value ?? '');
+      const criteriaList = question.practicalCriteria || [];
+
+      if (effectiveGrade) {
+        const { totalAwarded, criterionResults } = scorePracticalCriteria(
+          criteriaList,
+          effectiveGrade.criteriaMarks || {},
+          marksAvailable
+        );
+        const isCorrect = totalAwarded === marksAvailable;
+        const isPartiallyCorrect = totalAwarded > 0 && !isCorrect;
+
+        return {
+          questionId: question.id,
+          type: question.type,
+          domain: question.domain,
+          topic: question.topic,
+          concept: question.concept,
+          gradingType: 'manual',
+          marksAvailable,
+          marksAwarded: totalAwarded,
+          autoMarksAwarded: 0,
+          manualMarksAwarded: totalAwarded,
+          isCorrect,
+          isPartiallyCorrect,
+          isPendingReview: false,
+          studentAnswer: submittedText,
+          correctAnswer: 'Evaluated against descriptive rubric criteria by instructor.',
+          explanation: question.explanation,
+          instructorFeedback: effectiveGrade.feedback,
+          criterionResults,
+          evaluationNotes: `Manually evaluated: ${totalAwarded} of ${marksAvailable} marks awarded.`
+        };
+      }
+
+      const criterionResults = criteriaList.map(c => ({
+        criterionId: c.id,
+        ...(c.title ? { title: c.title } : {}),
+        description: c.description,
+        marksAwarded: 0,
+        maxMarks: c.marks
+      }));
+
+      return {
+        questionId: question.id,
+        type: question.type,
+        domain: question.domain,
+        topic: question.topic,
+        concept: question.concept,
+        gradingType: 'manual',
+        marksAvailable,
+        marksAwarded: 0,
+        autoMarksAwarded: 0,
+        manualMarksAwarded: 0,
+        isCorrect: false,
+        isPartiallyCorrect: false,
+        isPendingReview: true,
+        studentAnswer: submittedText,
+        correctAnswer: 'Pending instructor evaluation against descriptive rubric criteria.',
+        explanation: question.explanation,
+        criterionResults,
+        evaluationNotes: 'Descriptive response pending instructor review.'
+      };
+    }
+
     default:
       throw new Error(`Unsupported question type: ${(question as any).type}`);
   }
@@ -562,6 +644,17 @@ export function evaluateSubmission(
   let pracMarksObtained = 0;
   let pracMarksAvailable = 0;
 
+  let descTotal = 0;
+  let descSubmitted = 0;
+  let descUnattempted = 0;
+  let descGraded = 0;
+  let descPending = 0;
+  let descFullMarks = 0;
+  let descPartialMarks = 0;
+  let descZeroMarks = 0;
+  let descMarksObtained = 0;
+  let descMarksAvailable = 0;
+
   const topicMap: Record<string, {
     domain: QuestionDomain;
     questionsCount: number;
@@ -603,6 +696,27 @@ export function evaluateSubmission(
           pracPartialMarks++;
         } else {
           pracZeroMarks++;
+        }
+      }
+    } else if (q.type === 'descriptive') {
+      descTotal++;
+      descMarksAvailable += q.marks;
+      if (isAnswerEmpty) {
+        descUnattempted++;
+      } else {
+        descSubmitted++;
+      }
+      if (result.isPendingReview) {
+        descPending++;
+      } else {
+        descGraded++;
+        descMarksObtained += result.marksAwarded;
+        if (result.marksAwarded >= q.marks && q.marks > 0) {
+          descFullMarks++;
+        } else if (result.marksAwarded > 0) {
+          descPartialMarks++;
+        } else {
+          descZeroMarks++;
         }
       }
     } else {
@@ -664,7 +778,7 @@ export function evaluateSubmission(
 
   const evaluationStatus = isPendingReview
     ? 'needs_manual_review'
-    : pracTotal > 0 || manualMarksObtained > 0
+    : pracTotal > 0 || descTotal > 0 || manualMarksObtained > 0
     ? 'finalized'
     : 'auto_graded';
 
@@ -718,6 +832,7 @@ export function evaluateSubmission(
       let partial = 0;
       let pending = 0;
       let hasPractical = false;
+      let hasDescriptive = false;
 
       for (const qId of sec.questionIds) {
         const qr = qResultMap.get(qId);
@@ -727,6 +842,8 @@ export function evaluateSubmission(
           secObtained += qr.marksAwarded;
           if (qr.type === 'practical') {
             hasPractical = true;
+          } else if (qr.type === 'descriptive') {
+            hasDescriptive = true;
           }
 
           const a = answerMap.get(qId);
@@ -770,7 +887,8 @@ export function evaluateSubmission(
         marksObtained: Math.round(secObtained * 100) / 100,
         marksAwarded: Math.round(secObtained * 100) / 100,
         percentage: secPct,
-        isPractical: hasPractical
+        isPractical: hasPractical,
+        ...(hasDescriptive ? { isDescriptive: true } : {}),
       };
     }
   }
@@ -824,6 +942,22 @@ export function evaluateSubmission(
         marksObtained: Math.round(pracMarksObtained * 100) / 100,
         marksAvailable: pracMarksAvailable,
       },
+      ...(descTotal > 0
+        ? {
+            descriptive: {
+              totalQuestions: descTotal,
+              submittedCount: descSubmitted,
+              unattemptedCount: descUnattempted,
+              gradedCount: descGraded,
+              pendingCount: descPending,
+              fullMarksCount: descFullMarks,
+              partialMarksCount: descPartialMarks,
+              zeroMarksCount: descZeroMarks,
+              marksObtained: Math.round(descMarksObtained * 100) / 100,
+              marksAvailable: descMarksAvailable,
+            },
+          }
+        : {}),
     },
     topicBreakdown,
     sectionBreakdown,

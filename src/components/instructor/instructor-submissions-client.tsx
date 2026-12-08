@@ -95,7 +95,7 @@ export function InstructorSubmissionsClient({
 
         <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/50">
           <div className="text-xs font-semibold uppercase tracking-wider text-amber-700">
-            Pending Practical Review
+            Pending Manual Review
           </div>
           <div className="text-2xl font-extrabold text-amber-800 mt-1">
             {pendingCount}
@@ -145,7 +145,7 @@ export function InstructorSubmissionsClient({
           >
             <option value="all">All Statuses</option>
             <option value="live">Active / In Progress</option>
-            <option value="pending">Pending Practical Review</option>
+            <option value="pending">Pending Manual Review</option>
             <option value="under_review">Under Review</option>
             <option value="ready_to_publish">Ready to Publish</option>
             <option value="published">Published</option>
@@ -190,7 +190,14 @@ export function InstructorSubmissionsClient({
                   return (
                     <tr key={sub.id} className="hover:bg-gray-50/75 transition-colors">
                       <td className="py-3.5 px-4">
-                        <div className="font-semibold text-gray-900">{sub.studentName}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-gray-900">{sub.studentName}</span>
+                          {(sub.isDemo || sub.id.startsWith('demo-sub-')) && (
+                            <Badge variant="warning" className="text-[10px] bg-amber-100 text-amber-900 border-amber-300">
+                              DEMO
+                            </Badge>
+                          )}
+                        </div>
                         <div className="text-xs font-mono text-[#005075] font-medium">
                           {sub.studentReference || sub.studentId || sub.id}
                         </div>
@@ -240,7 +247,7 @@ export function InstructorSubmissionsClient({
                           ) : sub.evaluationStatus === 'under_review' ? (
                             <Badge variant="warning" className="bg-purple-100 text-purple-800 border-purple-200">Under Review</Badge>
                           ) : isPending ? (
-                            <Badge variant="warning">Pending Practical</Badge>
+                            <Badge variant="warning">Pending Review</Badge>
                           ) : (
                             <Badge variant="default">Evaluated</Badge>
                           )}
@@ -256,7 +263,7 @@ export function InstructorSubmissionsClient({
                         <div className="flex items-center justify-end gap-1.5">
                           <Link href={`/instructor/submissions/${sub.id}`} prefetch={false}>
                             <Button size="sm" variant={isPending ? 'primary' : 'outline'} className="gap-1 text-xs h-8">
-                              {isPending ? 'Grade Practical' : 'Review Audit'}
+                              {isPending ? 'Grade Submission' : 'Review Audit'}
                             </Button>
                           </Link>
 

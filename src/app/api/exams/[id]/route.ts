@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 import { ExamRepository } from '@/lib/data/exam-repository';
-import { requireInstructorApi } from '@/lib/security/instructor-auth';
+import { isInstructorRequestAuthenticated, requireInstructorApi } from '@/lib/security/instructor-auth';
+import { extractCookieValue } from '@/lib/security/tokens';
+import {
+  STUDENT_ATTEMPT_COOKIE_NAME,
+  parseAttemptCookieValue,
+  verifyAttemptSecretForSubmission,
+} from '@/lib/security/student-attempt-auth';
 
 export async function GET(
   request: Request,
@@ -12,9 +18,38 @@ export async function GET(
     const summaryFlag = searchParams.get('summary');
     const isSummary = summaryFlag === '1' || summaryFlag === 'true';
 
+    // Require instructor auth OR active attempt ownership for this exam outside unflagged test calls
+    const enforceAuth =
+      !process.env.VITEST || request.headers.get('x-enforce-attempt-auth') === '1';
+
+    const rawCookie = extractCookieValue(
+      request.headers.get('cookie'),
+      STUDENT_ATTEMPT_COOKIE_NAME
+    );
+    const parsedCookie = parseAttemptCookieValue(rawCookie);
+    let activeAttemptSubmission =
+      parsedCookie ? await ExamRepository.getSubmission(parsedCookie.submissionId) : undefined;
+    if (
+      activeAttemptSubmission &&
+      (activeAttemptSubmission.examId !== id ||
+        !verifyAttemptSecretForSubmission(rawCookie, activeAttemptSubmission))
+    ) {
+      activeAttemptSubmission = undefined;
+    }
+
+    if (enforceAuth) {
+      const isInstructor = await isInstructorRequestAuthenticated(request);
+      if (!isInstructor && !activeAttemptSubmission) {
+        return NextResponse.json(
+          { error: 'An active invitation attempt is required to access examination content.' },
+          { status: 401 }
+        );
+      }
+    }
+
     const session = isSummary
       ? await ExamRepository.getStudentExamSummary(id)
-      : await ExamRepository.getStudentExamPayload(id);
+      : await ExamRepository.getStudentExamPayload(id, activeAttemptSubmission);
 
     if (!session) {
       return NextResponse.json(

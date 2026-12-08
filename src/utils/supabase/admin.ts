@@ -29,6 +29,15 @@ export function isProductionEnvironment(): boolean {
   return process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
 }
 
+/**
+ * Isolated local demo mode is permitted ONLY in local development/test runtimes
+ * and is unconditionally disabled whenever NODE_ENV=production or VERCEL=1.
+ */
+export function isDevelopmentDemoModeAllowed(): boolean {
+  if (typeof window !== 'undefined') return false;
+  return !isProductionEnvironment();
+}
+
 export function getSupabaseServiceRoleKey(): string | null {
   assertServerContext();
   const raw = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();

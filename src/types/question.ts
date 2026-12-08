@@ -5,7 +5,7 @@
  * validation, and state machine transitions.
  */
 
-export type QuestionDomain = 'html' | 'css' | 'c' | 'cpp' | 'java' | 'python';
+export type QuestionDomain = 'html' | 'css' | 'c' | 'cpp' | 'java' | 'python' | 'business';
 
 export type QuestionType =
   | 'single-choice'     // Single-choice MCQ
@@ -15,7 +15,8 @@ export type QuestionType =
   | 'code-completion'   // Fill in missing snippet
   | 'matching'          // Match left and right items
   | 'practical'         // Small practical coding challenge
-  | 'ordering';         // Sequence ordering challenge (all-or-nothing)
+  | 'ordering'          // Sequence ordering challenge (all-or-nothing)
+  | 'descriptive';      // Long-text written response graded by instructor rubric
 
 export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
 
@@ -37,6 +38,7 @@ export interface MatchingPair {
 
 export interface PracticalCriterion {
   id: string;          // e.g. "crit-1"
+  title?: string;      // Optional concise criterion heading
   description: string; // e.g. "Container element uses display: flex"
   marks: number;       // Mark allocation for this criterion
 }
@@ -71,6 +73,11 @@ export interface Question {
   
   // Prompt & Content
   statement: string;            // Question prompt (Markdown supported)
+  shortTitle?: string;          // Optional concise sidebar/card label (used by focused descriptive items)
+  instructions?: string[];      // Optional candidate guidelines (used by descriptive questions)
+  responsePlaceholder?: string; // Optional placeholder text for descriptive/text inputs
+  suggestedWords?: string;      // Advisory word-count range displayed statically to candidates
+  maxCharacters?: number;       // Hard maximum character cap enforced on client and server
   codeSnippet?: string;         // Code block under inspection
   codeLanguage?: 'html' | 'css' | 'html-css';
   
@@ -118,6 +125,7 @@ export interface StudentAnswer {
   // code-completion: "justify-content: center;"
   // matching: Record<string, string> (e.g. { "main-axis": "justify-content", "cross-axis": "align-items" })
   // practical: { html: string; css: string }
+  // descriptive: string
   value: string | string[] | Record<string, string> | { html: string; css: string };
   timeSpentSeconds?: number;
   markedForReview?: boolean;
@@ -148,6 +156,7 @@ export interface QuestionEvaluationResult {
   instructorFeedback?: string;
   criterionResults?: Array<{
     criterionId: string;
+    title?: string;
     description: string;
     marksAwarded: number;
     maxMarks: number;
@@ -171,6 +180,7 @@ export interface SectionBreakdownItem {
   marksAwarded: number;   // backward-compatibility alias
   percentage: number;
   isPractical: boolean;
+  isDescriptive?: boolean;
 }
 
 /**
@@ -211,6 +221,18 @@ export interface SubmissionEvaluationReport {
     };
     practical?: {
       totalChallenges: number;
+      submittedCount: number;
+      unattemptedCount: number;
+      gradedCount: number;
+      pendingCount: number;
+      fullMarksCount: number;
+      partialMarksCount: number;
+      zeroMarksCount: number;
+      marksObtained: number;
+      marksAvailable: number;
+    };
+    descriptive?: {
+      totalQuestions: number;
       submittedCount: number;
       unattemptedCount: number;
       gradedCount: number;

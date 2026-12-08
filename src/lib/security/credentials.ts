@@ -159,3 +159,71 @@ export async function verifyAccessCode(
     return false;
   }
 }
+
+/**
+ * Generates an unpredictable 192-bit CSPRNG URL-safe invitation token for exam sessions.
+ */
+export function generateSessionInvitationToken(): string {
+  return crypto.randomBytes(24).toString('base64url');
+}
+
+/**
+ * Computes a deterministic SHA-256 hex hash of a high-entropy session invitation token.
+ */
+export function hashSessionInvitationToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken.trim(), 'utf8').digest('hex');
+}
+
+/**
+ * Validates URL-safe invitation token syntax cleanly before querying.
+ */
+export function isValidSessionInvitationTokenFormat(rawToken: string): boolean {
+  return typeof rawToken === 'string' && /^[A-Za-z0-9_-]{24,128}$/.test(rawToken.trim());
+}
+
+/**
+ * Generates a fresh unbiased XXXX-XXXX access code for an exam session.
+ */
+export function generateSessionAccessCode(): string {
+  return generatePrivateAccessCode();
+}
+
+/**
+ * Hashes a session access code into `scrypt:<saltHex>:<hashHex>` using RFC 7914 scrypt.
+ */
+export async function hashSessionAccessCode(plainCode: string): Promise<string> {
+  const { hash, salt } = await hashAccessCode(plainCode);
+  return `scrypt:${salt}:${hash}`;
+}
+
+/**
+ * Constant-time verification of a student-entered session access code against
+ * stored `scrypt:<saltHex>:<hashHex>`.
+ */
+export async function verifySessionAccessCode(
+  candidateCode: string,
+  storedEncodedHash: string
+): Promise<boolean> {
+  if (!candidateCode || !storedEncodedHash || typeof storedEncodedHash !== 'string') {
+    return false;
+  }
+  const parts = storedEncodedHash.split(':');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') {
+    return false;
+  }
+  const [, salt, hash] = parts;
+  return verifyAccessCode(candidateCode, hash, salt);
+}
+
+/**
+ * Normalizes student enrollment/roll numbers consistently across validation & uniqueness checks.
+ */
+export function normalizeEnrollmentNumber(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ').toUpperCase();
+}
+
+export function isValidEnrollmentNumber(raw: string): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  return trimmed.length >= 2 && trimmed.length <= 64 && /^[A-Za-z0-9][A-Za-z0-9._/\-\s]*$/.test(trimmed);
+}

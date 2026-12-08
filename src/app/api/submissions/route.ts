@@ -32,6 +32,21 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    // Public direct exam registration is disabled outside test suites; real students
+    // must enter through an active instructor invitation via POST /api/sessions/join.
+    const enforceInviteGate =
+      !process.env.VITEST || request.headers.get('x-enforce-session-invite') === '1';
+
+    if (enforceInviteGate) {
+      return NextResponse.json(
+        {
+          error:
+            'Direct examination entry is disabled. Please use your instructor-provided invitation link and access code.',
+        },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object') {
       return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });

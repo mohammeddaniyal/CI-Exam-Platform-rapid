@@ -117,6 +117,8 @@ export function InstructorSubmissionDetailClient({
   const [isPublishing, setIsPublishing] = useState(false);
   const [isReopening, setIsReopening] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
+  const [isVerifyingStudent, setIsVerifyingStudent] = useState(false);
+  const [isAuthorizingRecovery, setIsAuthorizingRecovery] = useState(false);
   const [regeneratedCode, setRegeneratedCode] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -146,15 +148,17 @@ export function InstructorSubmissionDetailClient({
   }
 
   const practicalQuestions = auditSummary?.practicalQuestions || [];
+  const descriptiveQuestions = auditSummary?.descriptiveQuestions || [];
+  const manualQuestions = [...practicalQuestions, ...descriptiveQuestions];
   const objectiveCount = auditSummary?.objectiveQuestionCount ?? 0;
-  const hasMissingInstructorPracticalGrades = practicalQuestions.some(
+  const hasMissingInstructorPracticalGrades = manualQuestions.some(
     (q) => !submission.practicalGrades?.[q.questionId]
   );
   const isPublished = submission.evaluationStatus === 'published';
   const isReadyToPublish =
     !hasMissingInstructorPracticalGrades &&
     (submission.evaluationStatus === 'ready_to_publish' ||
-      (practicalQuestions.length === 0 && submission.evaluationStatus === 'auto_graded'));
+      (manualQuestions.length === 0 && submission.evaluationStatus === 'auto_graded'));
   const isUnderReview = submission.evaluationStatus === 'under_review';
   const isPendingReview = Boolean(
     hasMissingInstructorPracticalGrades ||
@@ -240,10 +244,13 @@ export function InstructorSubmissionDetailClient({
       if (data.report) {
         const results = (data.report.questionResults || []) as QuestionEvaluationResult[];
         const nextPracticals = results.filter((q) => q.type === 'practical');
+        const nextDescriptive = results.filter((q) => q.type === 'descriptive');
         setAuditSummary({
           sectionSummaries: data.report.sectionSummaries || [],
           practicalQuestions: nextPracticals,
-          objectiveQuestionCount: results.length - nextPracticals.length,
+          descriptiveQuestions: nextDescriptive,
+          objectiveQuestionCount:
+            results.length - nextPracticals.length - nextDescriptive.length,
         });
       }
       setSaveSuccess(qId);
@@ -436,6 +443,94 @@ export function InstructorSubmissionDetailClient({
             <Key className="w-3.5 h-3.5" /> {isRegenerating ? 'Generating...' : 'Regenerate Access Code'}
           </Button>
 
+          {submission.studentProfileId && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 text-xs text-[#005075] border-blue-200 hover:bg-blue-50"
+              disabled={isVerifyingStudent}
+              onClick={async () => {
+                if (!submission.studentProfileId) return;
+                setIsVerifyingStudent(true);
+                const nextStatus =
+                  submission.studentVerificationStatus === 'verified' ? 'pending' : 'verified';
+                try {
+                  const res = await fetch(
+                    `/api/instructor/students/${submission.studentProfileId}/verify`,
+                    {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        status: nextStatus,
+                        sessionId: submission.examSessionId,
+                      }),
+                    }
+                  );
+                  if (res.ok) {
+                    setSubmission((prev) =>
+                      prev ? { ...prev, studentVerificationStatus: nextStatus } : prev
+                    );
+                    setSaveSuccess(
+                      nextStatus === 'verified'
+                        ? 'Student identity verified.'
+                        : 'Student verification reset to pending.'
+                    );
+                  } else {
+                    const errData = await res.json().catch(() => null);
+                    alert(errData?.error || 'Failed to update student identity verification.');
+                  }
+                } finally {
+                  setIsVerifyingStudent(false);
+                }
+              }}
+            >
+              {isVerifyingStudent
+                ? 'Updating...'
+                : submission.studentVerificationStatus === 'verified'
+                ? 'Reset Verification'
+                : 'Verify Student Identity'}
+            </Button>
+          )}
+
+          {submission.status === 'in_progress' &&
+            !['submitted', 'force_submitted', 'expired', 'disqualified', 'suspended'].includes(
+              submission.sessionStatus || ''
+            ) && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-xs text-amber-800 border-amber-300 hover:bg-amber-50"
+                disabled={isAuthorizingRecovery}
+                onClick={async () => {
+                  setIsAuthorizingRecovery(true);
+                  try {
+                    const res = await fetch(
+                      `/api/instructor/submissions/${submission.id}/recover`,
+                      { method: 'POST' }
+                    );
+                    const data = await res.json().catch(() => null);
+                    if (res.ok && data?.submission) {
+                      setSubmission(data.submission);
+                      setSaveSuccess(
+                        'Cross-device attempt recovery authorized. Candidate can rejoin using their session link and code.'
+                      );
+                    } else {
+                      alert(data?.error || 'Failed to authorize attempt recovery.');
+                    }
+                  } finally {
+                    setIsAuthorizingRecovery(false);
+                  }
+                }}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                {isAuthorizingRecovery
+                  ? 'Authorizing...'
+                  : submission.recoveryAuthorizedAt
+                  ? 'Recovery Authorized'
+                  : 'Authorize Recovery'}
+              </Button>
+            )}
+
           <a href={`/api/reports/${submissionId}?type=instructor`} download>
             <Button variant="outline" size="sm" className="gap-1.5 text-xs">
               <FileText className="w-3.5 h-3.5" /> Instructor Audit (PDF)
@@ -453,7 +548,7 @@ export function InstructorSubmissionDetailClient({
             (isPendingReview ||
               isUnderReview ||
               submission.evaluationStatus === 'finalized' ||
-              (practicalQuestions.length > 0 && submission.evaluationStatus === 'auto_graded')) && (
+              (manualQuestions.length > 0 && submission.evaluationStatus === 'auto_graded')) && (
             <Button
               size="sm"
               onClick={handleFinalizeEvaluation}
@@ -495,8 +590,21 @@ export function InstructorSubmissionDetailClient({
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl font-bold text-gray-900">{submission.studentName}</h1>
+              {(submission.isDemo || submission.id.startsWith('demo-sub-')) && (
+                <Badge variant="warning" className="bg-amber-100 text-amber-900 border-amber-300">
+                  DEMO DATA (Local Sandbox)
+                </Badge>
+              )}
               {submission.sessionStatus && (
                 <SessionStatusBadge status={submission.sessionStatus} />
+              )}
+              {submission.studentProfileId && (
+                <Badge variant={submission.studentVerificationStatus === 'verified' ? 'success' : 'warning'}>
+                  {submission.studentVerificationStatus === 'verified' ? 'Identity Verified' : 'Identity Pending'}
+                </Badge>
+              )}
+              {submission.recoveryAuthorizedAt && (
+                <Badge variant="warning">Recovery Authorized</Badge>
               )}
               {submission.sessionStatus === 'disqualified' || submission.status === 'in_progress' ? null : isPublished ? (
                 <Badge variant="success">Published (v{submission.resultVersion || 1})</Badge>
@@ -505,13 +613,19 @@ export function InstructorSubmissionDetailClient({
               ) : isUnderReview ? (
                 <Badge variant="warning" className="bg-purple-100 text-purple-800 border-purple-200">Under Review</Badge>
               ) : isPendingReview ? (
-                <Badge variant="warning">Pending Practical Review</Badge>
+                <Badge variant="warning">Pending Manual Review</Badge>
               ) : (
                 <Badge variant="default">Evaluated</Badge>
               )}
             </div>
             <p className="text-xs text-gray-500 mt-1">
               Examination: <strong className="text-gray-800">{exam.title}</strong> &bull; Submission ID: <code className="bg-gray-100 px-1 py-0.5 rounded text-[11px]">{submission.id}</code>
+              {submission.examSessionId && (
+                <>
+                  {' '}
+                  &bull; Session: <code className="bg-gray-100 px-1 py-0.5 rounded text-[11px]">{submission.examSessionId}</code>
+                </>
+              )}
             </p>
           </div>
 
@@ -527,8 +641,12 @@ export function InstructorSubmissionDetailClient({
 
         <div className="p-6 bg-gray-50/50 grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
           <div>
-            <span className="text-gray-500 block">Candidate Email</span>
-            <span className="font-semibold text-gray-800">{submission.studentEmail || 'None provided'}</span>
+            <span className="text-gray-500 block">
+              {submission.enrollmentNumber ? 'Enrollment / Roll No.' : 'Candidate Email'}
+            </span>
+            <span className="font-semibold text-gray-800">
+              {submission.enrollmentNumber || submission.studentEmail || 'None provided'}
+            </span>
           </div>
           <div>
             <span className="text-gray-500 block">Student Reference</span>
@@ -541,7 +659,11 @@ export function InstructorSubmissionDetailClient({
             <span className="font-semibold text-gray-800">{submission.autoMarksObtained ?? 0} pts</span>
           </div>
           <div>
-            <span className="text-gray-500 block">Manually Scored (Practical)</span>
+            <span className="text-gray-500 block">
+              {descriptiveQuestions.length > 0 && practicalQuestions.length === 0
+                ? 'Manually Scored (Descriptive)'
+                : 'Manually Scored (Practical)'}
+            </span>
             <span className="font-semibold text-gray-800">{submission.manualMarksObtained ?? 0} pts</span>
           </div>
         </div>
@@ -590,6 +712,9 @@ export function InstructorSubmissionDetailClient({
                           {sec.isPractical && (
                             <Badge variant="brand" className="text-[10px] px-1.5 py-0">Practical</Badge>
                           )}
+                          {sec.isDescriptive && (
+                            <Badge variant="brand" className="text-[10px] px-1.5 py-0">Descriptive</Badge>
+                          )}
                         </div>
                       </td>
                       <td className="py-2.5 px-3 text-center text-gray-600">{sec.totalQuestions || sec.questionsCount}</td>
@@ -613,41 +738,55 @@ export function InstructorSubmissionDetailClient({
         </Card>
       )}
 
-      {/* Practical Coding Manual Grading Section (Code & Sandboxed Iframe Preview Loaded Lazily on Demand) */}
-      {practicalQuestions.length > 0 && (
+      {/* Manual Evaluation Section: Practical Coding Tasks & Descriptive Written Responses */}
+      {manualQuestions.length > 0 && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
                 <Code2 className="w-5 h-5 text-blue-600" />
-                Practical Coding Tasks ({practicalQuestions.length})
+                {practicalQuestions.length > 0 && descriptiveQuestions.length === 0
+                  ? `Practical Coding Tasks (${practicalQuestions.length})`
+                  : descriptiveQuestions.length > 0 && practicalQuestions.length === 0
+                  ? `Descriptive Written Assessment (${descriptiveQuestions.length})`
+                  : `Manual Rubric Assessments (${manualQuestions.length})`}
               </h2>
               <span className="text-xs text-gray-500">
-                Score student code against predefined rubrics; load code viewers and sandboxed previews on demand.
+                {descriptiveQuestions.length > 0 && practicalQuestions.length === 0
+                  ? 'Review written responses and score each criterion against the grading rubric.'
+                  : 'Score student submissions against predefined rubrics.'}
               </span>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => toggleAllPracticals(!anyPracticalInspectOpen)}
-              className="gap-1.5 text-xs self-start sm:self-auto"
-            >
-              {anyPracticalInspectOpen ? (
-                <>
-                  <EyeOff className="w-3.5 h-3.5" /> Collapse All Code &amp; Previews
-                </>
-              ) : (
-                <>
-                  <Eye className="w-3.5 h-3.5 text-[#005075]" /> Load All Code &amp; Previews
-                </>
-              )}
-            </Button>
+            {practicalQuestions.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => toggleAllPracticals(!anyPracticalInspectOpen)}
+                className="gap-1.5 text-xs self-start sm:self-auto"
+              >
+                {anyPracticalInspectOpen ? (
+                  <>
+                    <EyeOff className="w-3.5 h-3.5" /> Collapse All Code &amp; Previews
+                  </>
+                ) : (
+                  <>
+                    <Eye className="w-3.5 h-3.5 text-[#005075]" /> Load All Code &amp; Previews
+                  </>
+                )}
+              </Button>
+            )}
           </div>
 
-          {practicalQuestions.map((q, idx) => {
+          {manualQuestions.map((q, idx) => {
+            const isDescriptive = q.type === 'descriptive';
+            const descriptiveResponse =
+              isDescriptive && typeof q.studentAnswer === 'string' ? q.studentAnswer : '';
+            const descriptiveWordCount = descriptiveResponse.trim()
+              ? descriptiveResponse.trim().split(/\s+/).length
+              : 0;
             const studentCode =
-              q.studentAnswer && typeof q.studentAnswer === 'object' && !Array.isArray(q.studentAnswer)
+              !isDescriptive && q.studentAnswer && typeof q.studentAnswer === 'object' && !Array.isArray(q.studentAnswer)
                 ? (q.studentAnswer as { html?: string; css?: string })
                 : { html: '', css: '' };
             const htmlLen = (studentCode.html || '').length;
@@ -676,7 +815,7 @@ export function InstructorSubmissionDetailClient({
                   <div className="flex items-center justify-between">
                     <div>
                       <CardTitle className="text-sm font-bold text-gray-900">
-                        Task #{idx + 1}: {q.topic} &mdash; {q.concept}
+                        {isDescriptive ? `Descriptive Report #${idx + 1}` : `Task #${idx + 1}`}: {q.topic} &mdash; {q.concept}
                       </CardTitle>
                       <CardDescription className="text-xs text-gray-500 mt-0.5">
                         Question ID: {q.questionId} &bull; Maximum Marks: {q.marksAvailable} pts
@@ -700,114 +839,138 @@ export function InstructorSubmissionDetailClient({
                     </div>
                   </div>
 
-                  {/* Lazy Code & Live Preview On-Demand Toolbar */}
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="text-xs text-slate-700 flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-slate-900">Submitted Practical Workspace:</span>
-                      <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-slate-200">
-                        HTML: {htmlLen} chars
-                      </span>
-                      <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-slate-200">
-                        CSS: {cssLen} chars
-                      </span>
+                  {isDescriptive ? (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+                          Candidate Written Response
+                        </h3>
+                        <span className="text-[11px] font-mono text-gray-500">
+                          {descriptiveWordCount} {descriptiveWordCount === 1 ? 'word' : 'words'} &bull; {descriptiveResponse.length} chars
+                        </span>
+                      </div>
+                      {descriptiveResponse.trim().length > 0 ? (
+                        <div className="p-4 rounded-xl border border-slate-200 bg-white text-sm text-gray-900 leading-relaxed whitespace-pre-wrap max-h-[420px] overflow-y-auto">
+                          {descriptiveResponse}
+                        </div>
+                      ) : (
+                        <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/60 text-xs text-amber-900 italic">
+                          No written response submitted by candidate.
+                        </div>
+                      )}
                     </div>
+                  ) : (
+                    <>
+                      {/* Lazy Code & Live Preview On-Demand Toolbar */}
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="text-xs text-slate-700 flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-slate-900">Submitted Practical Workspace:</span>
+                          <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-slate-200">
+                            HTML: {htmlLen} chars
+                          </span>
+                          <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-slate-200">
+                            CSS: {cssLen} chars
+                          </span>
+                        </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={isCodeOpen ? 'secondary' : 'outline'}
-                        onClick={() =>
-                          setOpenCodeIds((prev) => ({
-                            ...prev,
-                            [q.questionId]: !prev[q.questionId],
-                          }))
-                        }
-                        className="gap-1.5 text-xs"
-                      >
-                        <Code2 className="w-3.5 h-3.5 text-[#FF5800]" />
-                        {isCodeOpen ? 'Hide Code' : 'Inspect Source Code'}
-                      </Button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={isCodeOpen ? 'secondary' : 'outline'}
+                            onClick={() =>
+                              setOpenCodeIds((prev) => ({
+                                ...prev,
+                                [q.questionId]: !prev[q.questionId],
+                              }))
+                            }
+                            className="gap-1.5 text-xs"
+                          >
+                            <Code2 className="w-3.5 h-3.5 text-[#FF5800]" />
+                            {isCodeOpen ? 'Hide Code' : 'Inspect Source Code'}
+                          </Button>
 
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={isPreviewOpen ? 'secondary' : 'outline'}
-                        onClick={() =>
-                          setOpenPreviewIds((prev) => ({
-                            ...prev,
-                            [q.questionId]: !prev[q.questionId],
-                          }))
-                        }
-                        className="gap-1.5 text-xs border-[#005075]/30 text-[#005075]"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        {isPreviewOpen ? 'Close Live Preview' : 'Load Live Preview'}
-                      </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={isPreviewOpen ? 'secondary' : 'outline'}
+                            onClick={() =>
+                              setOpenPreviewIds((prev) => ({
+                                ...prev,
+                                [q.questionId]: !prev[q.questionId],
+                              }))
+                            }
+                            className="gap-1.5 text-xs border-[#005075]/30 text-[#005075]"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            {isPreviewOpen ? 'Close Live Preview' : 'Load Live Preview'}
+                          </Button>
 
-                      {(!isCodeOpen || !isPreviewOpen) && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            setOpenCodeIds((prev) => ({ ...prev, [q.questionId]: true }));
-                            setOpenPreviewIds((prev) => ({ ...prev, [q.questionId]: true }));
-                          }}
-                          className="text-xs text-[#005075]"
+                          {(!isCodeOpen || !isPreviewOpen) && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setOpenCodeIds((prev) => ({ ...prev, [q.questionId]: true }));
+                                setOpenPreviewIds((prev) => ({ ...prev, [q.questionId]: true }));
+                              }}
+                              className="text-xs text-[#005075]"
+                            >
+                              Open Side-by-Side
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      {(isCodeOpen || isPreviewOpen) && (
+                        <div
+                          className={`grid grid-cols-1 ${
+                            isCodeOpen && isPreviewOpen ? 'lg:grid-cols-2' : ''
+                          } gap-5`}
                         >
-                          Open Side-by-Side
-                        </Button>
-                      )}
-                    </div>
-                  </div>
+                          {isCodeOpen && (
+                            <div>
+                              <div className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center justify-between">
+                                <span className="flex items-center gap-1.5 font-bold text-gray-900">
+                                  <Code2 className="w-4 h-4 text-[#FF5800]" />
+                                  <span>Submitted Source Code</span>
+                                </span>
+                                <span className="text-[11px] text-gray-400">Preserves original syntax &amp; linebreaks</span>
+                              </div>
+                              <LazyCodeReviewViewer
+                                html={studentCode.html || ''}
+                                css={studentCode.css || ''}
+                                className="h-[360px]"
+                              />
+                            </div>
+                          )}
 
-                  {(isCodeOpen || isPreviewOpen) && (
-                    <div
-                      className={`grid grid-cols-1 ${
-                        isCodeOpen && isPreviewOpen ? 'lg:grid-cols-2' : ''
-                      } gap-5`}
-                    >
-                      {isCodeOpen && (
-                        <div>
-                          <div className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center justify-between">
-                            <span className="flex items-center gap-1.5 font-bold text-gray-900">
-                              <Code2 className="w-4 h-4 text-[#FF5800]" />
-                              <span>Submitted Source Code</span>
-                            </span>
-                            <span className="text-[11px] text-gray-400">Preserves original syntax &amp; linebreaks</span>
-                          </div>
-                          <LazyCodeReviewViewer
-                            html={studentCode.html || ''}
-                            css={studentCode.css || ''}
-                            className="h-[360px]"
-                          />
+                          {isPreviewOpen && (
+                            <div>
+                              <div className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center justify-between">
+                                <span className="flex items-center gap-1.5 font-bold text-gray-900">
+                                  <Eye className="w-4 h-4 text-[#005075]" />
+                                  <span>Live Sandboxed Preview</span>
+                                </span>
+                                <span className="text-[11px] text-gray-400">Isolated &bull; Safe execution</span>
+                              </div>
+                              <LazyLiveCodePreview
+                                html={studentCode.html || ''}
+                                css={studentCode.css || ''}
+                                previewKey={q.questionId}
+                                title={`Preview for ${q.questionId}`}
+                                headerLabel="Sandboxed Submission Output"
+                                emptyHtmlMessage="No HTML submitted."
+                                heightClassName="h-[325px]"
+                                debounceMs={0}
+                                className="border-gray-200 shadow-xs"
+                              />
+                            </div>
+                          )}
                         </div>
                       )}
-
-                      {isPreviewOpen && (
-                        <div>
-                          <div className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center justify-between">
-                            <span className="flex items-center gap-1.5 font-bold text-gray-900">
-                              <Eye className="w-4 h-4 text-[#005075]" />
-                              <span>Live Sandboxed Preview</span>
-                            </span>
-                            <span className="text-[11px] text-gray-400">Isolated &bull; Safe execution</span>
-                          </div>
-                          <LazyLiveCodePreview
-                            html={studentCode.html || ''}
-                            css={studentCode.css || ''}
-                            previewKey={q.questionId}
-                            title={`Preview for ${q.questionId}`}
-                            headerLabel="Sandboxed Submission Output"
-                            emptyHtmlMessage="No HTML submitted."
-                            heightClassName="h-[325px]"
-                            debounceMs={0}
-                            className="border-gray-200 shadow-xs"
-                          />
-                        </div>
-                      )}
-                    </div>
+                    </>
                   )}
 
                   {/* Evaluation Rubric Criteria */}
@@ -831,10 +994,21 @@ export function InstructorSubmissionDetailClient({
                             className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-lg border border-gray-200 bg-gray-50/50"
                           >
                             <div className="flex-1">
-                              <span className="text-xs font-semibold text-gray-800 block">
-                                {crit.description}
-                              </span>
-                              <span className="text-[11px] text-gray-500">
+                              {crit.title ? (
+                                <>
+                                  <span className="text-xs font-bold text-gray-900 block">
+                                    {crit.title}
+                                  </span>
+                                  <span className="text-xs text-gray-600 block mt-0.5">
+                                    {crit.description}
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="text-xs font-semibold text-gray-800 block">
+                                  {crit.description}
+                                </span>
+                              )}
+                              <span className="text-[11px] text-gray-500 mt-0.5 block">
                                 Maximum: {crit.maxMarks} points
                               </span>
                             </div>
@@ -874,7 +1048,11 @@ export function InstructorSubmissionDetailClient({
                       <textarea
                         id={`feedback-${q.questionId}`}
                         rows={2}
-                        placeholder="Add constructive feedback on the student's code structure, semantic HTML, or styling..."
+                        placeholder={
+                          isDescriptive
+                            ? 'Add constructive feedback on clarity, business examples, and rubric coverage...'
+                            : "Add constructive feedback on the student's code structure, semantic HTML, or styling..."
+                        }
                         value={qFeedback}
                         onChange={(e) =>
                           setInstructorFeedback((prev) => ({
@@ -890,7 +1068,7 @@ export function InstructorSubmissionDetailClient({
                       <div>
                         {saveSuccess === q.questionId && (
                           <span className="text-xs font-semibold text-green-600 flex items-center gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Practical grade saved successfully!
+                            <CheckCircle2 className="w-3.5 h-3.5" /> {isDescriptive ? 'Descriptive grade saved successfully!' : 'Practical grade saved successfully!'}
                           </span>
                         )}
                       </div>
@@ -902,7 +1080,11 @@ export function InstructorSubmissionDetailClient({
                         className="gap-1.5 text-xs bg-blue-600 hover:bg-blue-700 text-white"
                       >
                         <Save className="w-3.5 h-3.5" />
-                        {isSaving === q.questionId ? 'Saving Grade...' : 'Save Practical Grade'}
+                        {isSaving === q.questionId
+                          ? 'Saving Grade...'
+                          : isDescriptive
+                          ? 'Save Descriptive Grade'
+                          : 'Save Practical Grade'}
                       </Button>
                     </div>
                   </div>
@@ -949,9 +1131,9 @@ export function InstructorSubmissionDetailClient({
                 No objective questions found for this submission.
               </div>
             ) : auditSummary?.sectionSummaries &&
-              auditSummary.sectionSummaries.filter((s) => !s.isPractical).length > 0 ? (
+              auditSummary.sectionSummaries.filter((s) => !s.isPractical && !s.isDescriptive).length > 0 ? (
               auditSummary.sectionSummaries
-                .filter((s) => !s.isPractical)
+                .filter((s) => !s.isPractical && !s.isDescriptive)
                 .map((sec) => {
                   const secExam = exam.sections?.find((s) => s.id === sec.sectionId);
                   const secQuestions = objectiveQuestions.filter((q) =>

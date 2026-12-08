@@ -49,6 +49,7 @@ interface PublishedResult {
     marksAwarded: number;
     percentage: number;
     isPractical?: boolean;
+    isDescriptive?: boolean;
   }>;
   topicBreakdown: Array<{
     topic: string;
@@ -66,7 +67,16 @@ interface PublishedResult {
     concept: string;
     marksAvailable: number;
     marksAwarded: number;
-    criteria?: Array<{ criterionId: string; description: string; maxMarks: number; marksAwarded: number }>;
+    criteria?: Array<{ criterionId: string; title?: string; description: string; maxMarks: number; marksAwarded: number }>;
+    feedback?: string;
+  }>;
+  descriptiveResults?: Array<{
+    questionId: string;
+    topic: string;
+    concept: string;
+    marksAvailable: number;
+    marksAwarded: number;
+    criteria?: Array<{ criterionId: string; title?: string; description: string; maxMarks: number; marksAwarded: number }>;
     feedback?: string;
   }>;
 }
@@ -154,18 +164,18 @@ export default function CheckResultPage() {
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA]">
       {/* Top Header */}
-      <header className="border-b border-gray-200 bg-white py-4 px-6">
+      <header className="bg-[#0A1A2B] border-b border-[#18314E] text-white py-3.5 px-6">
         <div className="max-w-5xl mx-auto flex items-center justify-between">
           <Link href="/">
-            <CodeImpactLogo size="md" />
+            <CodeImpactLogo size="md" theme="dark" />
           </Link>
           <div className="flex items-center gap-3">
             <Link href="/">
-              <Button variant="ghost" size="sm" className="text-xs text-gray-600 gap-1.5">
+              <Button variant="ghost" size="sm" className="text-xs text-slate-200 hover:text-white hover:bg-white/10 gap-1.5">
                 <Home className="w-3.5 h-3.5" /> Home
               </Button>
             </Link>
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#FF5800] bg-orange-50 px-2.5 py-1 rounded-full border border-orange-200">
+            <span className="text-xs font-semibold uppercase tracking-wider text-orange-300 bg-[#FF5800]/20 px-2.5 py-1 rounded-full border border-[#FF5800]/40">
               Result Portal
             </span>
           </div>
@@ -265,7 +275,11 @@ export default function CheckResultPage() {
 
                   <div className="p-4 rounded-xl border border-gray-200 bg-gray-50/70 text-center">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 block">
-                      Practical Rubric Score
+                      {publishedResult.result.descriptiveResults &&
+                      publishedResult.result.descriptiveResults.length > 0 &&
+                      publishedResult.result.practicalResults.length === 0
+                        ? 'Descriptive Rubric Score'
+                        : 'Practical Rubric Score'}
                     </span>
                     <div className="text-xl sm:text-2xl font-bold text-[#005075] mt-1">
                       {publishedResult.result.manualMarksObtained} <span className="text-xs text-gray-400">pts</span>
@@ -273,60 +287,82 @@ export default function CheckResultPage() {
                   </div>
                 </div>
 
-                {/* Practical Assessment Feedback Breakdown */}
-                {publishedResult.result.practicalResults.length > 0 && (
-                  <div className="space-y-4 pt-2">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center gap-2">
-                      <Award className="w-4 h-4 text-indigo-600" />
-                      Practical Coding Evaluations ({publishedResult.result.practicalResults.length})
-                    </h3>
+                {/* Manual Assessment Feedback Breakdown (Practical & Descriptive) */}
+                {(() => {
+                  const descItems = publishedResult.result.descriptiveResults || [];
+                  const pracItems = publishedResult.result.practicalResults || [];
+                  const manualItems = [
+                    ...pracItems.map((item) => ({ ...item, kind: 'practical' as const })),
+                    ...descItems.map((item) => ({ ...item, kind: 'descriptive' as const })),
+                  ];
+                  if (manualItems.length === 0) return null;
+                  const heading =
+                    pracItems.length > 0 && descItems.length === 0
+                      ? `Practical Coding Evaluations (${pracItems.length})`
+                      : descItems.length > 0 && pracItems.length === 0
+                      ? `Descriptive Written Evaluations (${descItems.length})`
+                      : `Manual Rubric Evaluations (${manualItems.length})`;
 
-                    <div className="space-y-3">
-                      {publishedResult.result.practicalResults.map((pr, idx) => (
-                        <div
-                          key={pr.questionId}
-                          className="p-4 rounded-xl border border-gray-200 bg-white space-y-3 shadow-xs"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-gray-900">
-                              Task #{idx + 1}: {pr.topic} &mdash; {pr.concept}
-                            </span>
-                            <Badge variant="default" className="bg-indigo-50 text-indigo-800 border-indigo-200">
-                              {pr.marksAwarded} / {pr.marksAvailable} pts
-                            </Badge>
-                          </div>
+                  return (
+                    <div className="space-y-4 pt-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center gap-2">
+                        <Award className="w-4 h-4 text-indigo-600" />
+                        {heading}
+                      </h3>
 
-                          {/* Criteria list if present */}
-                          {pr.criteria && pr.criteria.length > 0 && (
-                            <div className="grid gap-1.5 pt-1">
-                              {pr.criteria.map((c) => (
-                                <div
-                                  key={c.criterionId}
-                                  className="flex items-center justify-between text-xs py-1 px-2.5 rounded bg-gray-50 border border-gray-100"
-                                >
-                                  <span className="text-gray-700 text-[11px]">{c.description}</span>
-                                  <span className="font-semibold text-gray-900 text-[11px]">
-                                    {c.marksAwarded} / {c.maxMarks} pts
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Instructor Feedback */}
-                          {pr.feedback && (
-                            <div className="text-xs bg-blue-50/60 p-3 rounded-lg border border-blue-100 text-blue-950">
-                              <span className="font-bold block text-blue-900 text-[11px] mb-0.5">
-                                Instructor Feedback:
+                      <div className="space-y-3">
+                        {manualItems.map((pr, idx) => (
+                          <div
+                            key={pr.questionId}
+                            className="p-4 rounded-xl border border-gray-200 bg-white space-y-3 shadow-xs"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold text-gray-900">
+                                {pr.kind === 'descriptive' ? `Report #${idx + 1}` : `Task #${idx + 1}`}: {pr.topic} &mdash; {pr.concept}
                               </span>
-                              <p className="leading-relaxed">{pr.feedback}</p>
+                              <Badge variant="default" className="bg-indigo-50 text-indigo-800 border-indigo-200">
+                                {pr.marksAwarded} / {pr.marksAvailable} pts
+                              </Badge>
                             </div>
-                          )}
-                        </div>
-                      ))}
+
+                            {pr.criteria && pr.criteria.length > 0 && (
+                              <div className="grid gap-1.5 pt-1">
+                                {pr.criteria.map((c) => (
+                                  <div
+                                    key={c.criterionId}
+                                    className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded bg-gray-50 border border-gray-100 gap-3"
+                                  >
+                                    <span className="text-gray-700 text-[11px]">
+                                      {c.title ? (
+                                        <>
+                                          <strong className="text-gray-900">{c.title}:</strong> {c.description}
+                                        </>
+                                      ) : (
+                                        c.description
+                                      )}
+                                    </span>
+                                    <span className="font-semibold text-gray-900 text-[11px] shrink-0">
+                                      {c.marksAwarded} / {c.maxMarks} pts
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {pr.feedback && (
+                              <div className="text-xs bg-blue-50/60 p-3 rounded-lg border border-blue-100 text-blue-950">
+                                <span className="font-bold block text-blue-900 text-[11px] mb-0.5">
+                                  Instructor Feedback:
+                                </span>
+                                <p className="leading-relaxed">{pr.feedback}</p>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* Section-Wise Breakdown Table */}
                 {publishedResult.result.sectionSummaries.length > 0 && (
@@ -357,6 +393,9 @@ export default function CheckResultPage() {
                                   <span>{sec.title}</span>
                                   {sec.isPractical && (
                                     <Badge variant="brand" className="text-[10px] px-1.5 py-0">Practical</Badge>
+                                  )}
+                                  {sec.isDescriptive && (
+                                    <Badge variant="brand" className="text-[10px] px-1.5 py-0">Descriptive</Badge>
                                   )}
                                 </div>
                               </td>
@@ -421,7 +460,7 @@ export default function CheckResultPage() {
                 <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-950 space-y-1.5 leading-relaxed">
                   <strong className="block text-amber-900 text-sm font-bold">Assessment In Progress</strong>
                   <p>
-                    Your objective questions have been scored. Any practical coding challenges in this examination require personal review and rubric grading by your instructor.
+                    Your objective questions have been scored. Any descriptive written responses or practical challenges in this examination require personal review and rubric grading by your instructor.
                   </p>
                   <p>
                     Please check back once your instructor has finalized and published the results. Keep your <strong>Private Access Code</strong> safe to view your marks.

@@ -16,7 +16,7 @@ export interface StudentReportRenderOptions {
  * Strict Standards:
  * - Brand: "Code Impact" only (never "Academy").
  * - Authentic Brand Colors: Midnight Navy (#05192F) and Impact Orange (#FF5800).
- * - Official Logo Integration from public/brand/logo.png.
+ * Official Brand Integration from logo-text.jpeg / public/brand/logo-wordmark-navy.png.
  * - Deterministic: all marks from saved submission evaluation.
  * - Clear warning banners if practical grading is pending.
  * - Complete section-wise statistics separating objective from practical.
@@ -61,19 +61,45 @@ function readPngDimensions(buffer: Buffer): { width: number; height: number } {
   return { width, height };
 }
 
-// Cache logo base64 in memory
-let cachedLogoBase64: string | null = null;
-function getLogoBase64(): string | null {
-  if (cachedLogoBase64) return cachedLogoBase64;
+// Cache wordmark PNG metadata in memory
+export interface BrandWordmarkAsset {
+  dataUri: string;
+  format: 'PNG' | 'JPEG';
+  widthPx: number;
+  heightPx: number;
+  aspectRatio: number;
+}
+
+let cachedWordmarkAsset: BrandWordmarkAsset | null = null;
+export function getOfficialWordmarkAsset(): BrandWordmarkAsset | null {
+  if (cachedWordmarkAsset) return cachedWordmarkAsset;
   try {
-    const logoPath = path.resolve(process.cwd(), 'public/brand/logo.png');
-    if (fs.existsSync(logoPath)) {
-      const buffer = fs.readFileSync(logoPath);
-      cachedLogoBase64 = `data:image/png;base64,${buffer.toString('base64')}`;
-      return cachedLogoBase64;
+    const derivedPngPath = path.resolve(process.cwd(), 'public/brand/logo-wordmark-navy.png');
+    if (fs.existsSync(derivedPngPath)) {
+      const buffer = fs.readFileSync(derivedPngPath);
+      const isPng =
+        buffer.length >= 24 &&
+        buffer[0] === 0x89 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x4e &&
+        buffer[3] === 0x47;
+      if (isPng) {
+        const widthPx = buffer.readUInt32BE(16);
+        const heightPx = buffer.readUInt32BE(20);
+        if (widthPx > 0 && heightPx > 0) {
+          cachedWordmarkAsset = {
+            dataUri: `data:image/png;base64,${buffer.toString('base64')}`,
+            format: 'PNG',
+            widthPx,
+            heightPx,
+            aspectRatio: widthPx / heightPx,
+          };
+          return cachedWordmarkAsset;
+        }
+      }
     }
   } catch {
-    // Fallback if filesystem read is unavailable
+    // Fallback below if PNG unavailable
   }
   return null;
 }
@@ -102,50 +128,52 @@ export function getSignatureAsset(): SignatureAsset | null {
 }
 
 function addHeader(doc: jsPDF, title: string, subtitle: string): number {
-  // Official Brand Logo
-  const logoData = getLogoBase64();
-  if (logoData) {
+  // Full-width Midnight Navy institutional band matching logo-text.jpeg (#0A1A2B)
+  const bannerHeight = 21.5;
+  doc.setFillColor(10, 26, 43); // #0A1A2B
+  doc.rect(0, 0, PAGE_WIDTH, bannerHeight, 'F');
+
+  // Impact Orange (#FF5800) lower accent rule
+  doc.setFillColor(255, 88, 0);
+  doc.rect(0, bannerHeight, PAGE_WIDTH, 1.1, 'F');
+
+  // Official Brand Wordmark (preserving exact natural aspect ratio, zero distortion)
+  const wordmark = getOfficialWordmarkAsset();
+  if (wordmark) {
     try {
-      doc.addImage(logoData, 'PNG', MARGIN, 11, 12, 12);
+      const imgHeight = 7.6; // mm
+      const imgWidth = Number((imgHeight * wordmark.aspectRatio).toFixed(2));
+      const imgY = Number(((bannerHeight - imgHeight) / 2).toFixed(2));
+      doc.addImage(wordmark.dataUri, wordmark.format, MARGIN, imgY, imgWidth, imgHeight, undefined, 'NONE');
     } catch {
-      // Fallback
-      doc.setFillColor(5, 25, 47); // #05192F
-      doc.rect(MARGIN, 11, 12, 12, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(255, 255, 255);
+      doc.text('CODE IMPACT', MARGIN, 13);
     }
   } else {
-    doc.setFillColor(5, 25, 47); // #05192F
-    doc.rect(MARGIN, 11, 12, 12, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.setTextColor(255, 255, 255);
+    doc.text('CODE IMPACT', MARGIN, 13);
   }
-
-  // Wordmark: "Code Impact"
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.setTextColor(5, 25, 47); // #05192F
-  doc.text('Code', MARGIN + 15, 19.5);
-  doc.setTextColor(255, 88, 0); // #FF5800
-  doc.text('Impact', MARGIN + 30.5, 19.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.setTextColor(100, 116, 139); // #64748B
-  doc.text('Official Examination Assessment', PAGE_WIDTH - MARGIN, 19.5, { align: 'right' });
-
-  // Divider line
-  doc.setDrawColor(226, 232, 240); // #E2E8F0
-  doc.setLineWidth(0.5);
-  doc.line(MARGIN, 25, PAGE_WIDTH - MARGIN, 25);
+  doc.setTextColor(203, 213, 225); // #CBD5E1
+  doc.text('Official Examination Assessment', PAGE_WIDTH - MARGIN, 12.2, { align: 'right' });
 
   // Document Title
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
   doc.setTextColor(15, 23, 42); // #0F172A
-  doc.text(title, MARGIN, 32.5);
+  doc.text(title, MARGIN, 29.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(100, 116, 139);
   const subtitleLines = doc.splitTextToSize(subtitle, CONTENT_WIDTH);
-  let subY = 37.5;
+  let subY = 34.5;
   for (const line of subtitleLines) {
     doc.text(line, MARGIN, subY);
     subY += 3.8;
@@ -312,8 +340,13 @@ export function generateStudentReportPDF(
   const passingThreshold = exam.passingPercentage || 60;
   const passingMarks = Math.ceil((report.totalMarks * passingThreshold) / 100);
 
-  const objectiveQuestions = report.questionResults.filter((q) => q.type !== 'practical');
+  const objectiveQuestions = report.questionResults.filter(
+    (q) => q.type !== 'practical' && q.type !== 'descriptive'
+  );
   const practicalQuestions = report.questionResults.filter((q) => q.type === 'practical');
+  const descriptiveQuestions = report.questionResults.filter((q) => q.type === 'descriptive');
+  const manualQuestions = [...practicalQuestions, ...descriptiveQuestions];
+  const hasDescriptiveOnly = descriptiveQuestions.length > 0 && practicalQuestions.length === 0;
 
   const objSummary = report.summary.objective ?? {
     totalQuestions: objectiveQuestions.length,
@@ -328,19 +361,36 @@ export function generateStudentReportPDF(
     marksAvailable: Math.round(objectiveQuestions.reduce((sum, q) => sum + q.marksAvailable, 0) * 100) / 100,
   };
 
-  const pracSummary = report.summary.practical ?? {
-    totalChallenges: practicalQuestions.length,
-    submittedCount: practicalQuestions.filter((q) => q.studentAnswer !== null && q.studentAnswer !== undefined).length,
-    unattemptedCount: practicalQuestions.filter((q) => q.studentAnswer === null || q.studentAnswer === undefined).length,
-    gradedCount: practicalQuestions.filter((q) => !q.isPendingReview).length,
-    pendingCount: practicalQuestions.filter((q) => q.isPendingReview).length,
-    fullMarksCount: practicalQuestions.filter((q) => !q.isPendingReview && q.isCorrect).length,
-    partialMarksCount: practicalQuestions.filter((q) => !q.isPendingReview && !q.isCorrect && q.isPartiallyCorrect).length,
-    zeroMarksCount: practicalQuestions.filter((q) => !q.isPendingReview && q.marksAwarded === 0).length,
-    marksObtained:
-      Math.round(practicalQuestions.reduce((sum, q) => sum + (q.isPendingReview ? 0 : q.marksAwarded), 0) * 100) / 100,
-    marksAvailable: Math.round(practicalQuestions.reduce((sum, q) => sum + q.marksAvailable, 0) * 100) / 100,
-  };
+  const pracSummary = hasDescriptiveOnly
+    ? {
+        totalChallenges: descriptiveQuestions.length,
+        submittedCount: report.summary.descriptive?.submittedCount ?? descriptiveQuestions.filter((q) => q.studentAnswer !== null && q.studentAnswer !== undefined).length,
+        unattemptedCount: report.summary.descriptive?.unattemptedCount ?? descriptiveQuestions.filter((q) => q.studentAnswer === null || q.studentAnswer === undefined).length,
+        gradedCount: report.summary.descriptive?.gradedCount ?? descriptiveQuestions.filter((q) => !q.isPendingReview).length,
+        pendingCount: report.summary.descriptive?.pendingCount ?? descriptiveQuestions.filter((q) => q.isPendingReview).length,
+        fullMarksCount: report.summary.descriptive?.fullMarksCount ?? descriptiveQuestions.filter((q) => !q.isPendingReview && q.isCorrect).length,
+        partialMarksCount: report.summary.descriptive?.partialMarksCount ?? descriptiveQuestions.filter((q) => !q.isPendingReview && !q.isCorrect && q.isPartiallyCorrect).length,
+        zeroMarksCount: report.summary.descriptive?.zeroMarksCount ?? descriptiveQuestions.filter((q) => !q.isPendingReview && q.marksAwarded === 0).length,
+        marksObtained:
+          report.summary.descriptive?.marksObtained ??
+          Math.round(descriptiveQuestions.reduce((sum, q) => sum + (q.isPendingReview ? 0 : q.marksAwarded), 0) * 100) / 100,
+        marksAvailable:
+          report.summary.descriptive?.marksAvailable ??
+          Math.round(descriptiveQuestions.reduce((sum, q) => sum + q.marksAvailable, 0) * 100) / 100,
+      }
+    : report.summary.practical ?? {
+        totalChallenges: practicalQuestions.length,
+        submittedCount: practicalQuestions.filter((q) => q.studentAnswer !== null && q.studentAnswer !== undefined).length,
+        unattemptedCount: practicalQuestions.filter((q) => q.studentAnswer === null || q.studentAnswer === undefined).length,
+        gradedCount: practicalQuestions.filter((q) => !q.isPendingReview).length,
+        pendingCount: practicalQuestions.filter((q) => q.isPendingReview).length,
+        fullMarksCount: practicalQuestions.filter((q) => !q.isPendingReview && q.isCorrect).length,
+        partialMarksCount: practicalQuestions.filter((q) => !q.isPendingReview && !q.isCorrect && q.isPartiallyCorrect).length,
+        zeroMarksCount: practicalQuestions.filter((q) => !q.isPendingReview && q.marksAwarded === 0).length,
+        marksObtained:
+          Math.round(practicalQuestions.reduce((sum, q) => sum + (q.isPendingReview ? 0 : q.marksAwarded), 0) * 100) / 100,
+        marksAvailable: Math.round(practicalQuestions.reduce((sum, q) => sum + q.marksAvailable, 0) * 100) / 100,
+      };
 
   const objPct =
     objSummary.marksAvailable > 0
@@ -362,12 +412,14 @@ export function generateStudentReportPDF(
     `${exam.title}  •  Issued: ${issuedDateStr}`
   );
 
-  // Provisional Warning Banner (only shown while practical grading is incomplete)
+  // Provisional Warning Banner (only shown while manual grading is incomplete)
   if (report.isPendingReview) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.4);
     const pendingNote = doc.splitTextToSize(
-      'Your objective questions are graded below. Practical coding tasks are awaiting instructor rubric review—final total and pass status will be published once review is complete.',
+      hasDescriptiveOnly
+        ? 'Your objective questions are graded below. Your descriptive written report is awaiting instructor rubric review—final total and pass status will be published once review is complete.'
+        : 'Your objective questions are graded below. Practical coding tasks are awaiting instructor rubric review—final total and pass status will be published once review is complete.',
       CONTENT_WIDTH - 8
     );
     const bannerHeight = 6.5 + pendingNote.length * 3.5 + 1.5;
@@ -380,7 +432,13 @@ export function generateStudentReportPDF(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(180, 83, 9);
-    doc.text('PROVISIONAL STATUS — PRACTICAL SECTION AWAITING INSTRUCTOR EVALUATION', MARGIN + 4, y + 4.8);
+    doc.text(
+      hasDescriptiveOnly
+        ? 'PROVISIONAL STATUS — DESCRIPTIVE SECTION AWAITING INSTRUCTOR EVALUATION'
+        : 'PROVISIONAL STATUS — PRACTICAL SECTION AWAITING INSTRUCTOR EVALUATION',
+      MARGIN + 4,
+      y + 4.8
+    );
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.4);
@@ -521,7 +579,13 @@ export function generateStudentReportPDF(
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(146, 64, 14);
-    doc.text(`+${pracSummary.marksAvailable} Practical marks pending`, MARGIN + 38.5, y + 22.9);
+    doc.text(
+      hasDescriptiveOnly
+        ? `+${pracSummary.marksAvailable} Descriptive marks pending`
+        : `+${pracSummary.marksAvailable} Practical marks pending`,
+      MARGIN + 38.5,
+      y + 22.9
+    );
   } else {
     const scoreMain = `${report.marksObtained} / ${report.totalMarks}`;
     doc.setFont('helvetica', 'bold');
@@ -591,7 +655,7 @@ export function generateStudentReportPDF(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7);
   doc.setTextColor(hasPendingPrac ? 180 : 204, hasPendingPrac ? 83 : 70, hasPendingPrac ? 9 : 0);
-  doc.text('PART B: PRACTICAL', card3X + 3.5, y + 5.5);
+  doc.text(hasDescriptiveOnly ? 'PART B: DESCRIPTIVE' : 'PART B: PRACTICAL', card3X + 3.5, y + 5.5);
 
   if (pracSummary.totalChallenges === 0) {
     doc.setFont('helvetica', 'bold');
@@ -610,7 +674,11 @@ export function generateStudentReportPDF(
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.8);
     doc.setTextColor(146, 64, 14);
-    doc.text(`${pracSummary.submittedCount} / ${pracSummary.totalChallenges} tasks submitted`, card3X + 3.5, y + 19.8);
+    doc.text(
+      `${pracSummary.submittedCount} / ${pracSummary.totalChallenges} ${hasDescriptiveOnly ? 'report submitted' : 'tasks submitted'}`,
+      card3X + 3.5,
+      y + 19.8
+    );
     doc.text(`${pracSummary.marksAvailable} marks awaiting review`, card3X + 3.5, y + 24.2);
   } else {
     const pracMain = `${pracSummary.marksObtained} / ${pracSummary.marksAvailable}`;
@@ -627,7 +695,11 @@ export function generateStudentReportPDF(
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.8);
     doc.setTextColor(71, 85, 105);
-    doc.text(`${pracSummary.gradedCount} / ${pracSummary.totalChallenges} tasks graded`, card3X + 3.5, y + 19.8);
+    doc.text(
+      `${pracSummary.gradedCount} / ${pracSummary.totalChallenges} ${hasDescriptiveOnly ? 'report graded' : 'tasks graded'}`,
+      card3X + 3.5,
+      y + 19.8
+    );
     doc.text(
       `${pracSummary.fullMarksCount} full • ${pracSummary.partialMarksCount} partial marks`,
       card3X + 3.5,
@@ -671,8 +743,8 @@ export function generateStudentReportPDF(
     report.sectionSummaries ||
     (report.sectionBreakdown ? Object.values(report.sectionBreakdown).sort((a, b) => a.order - b.order) : []);
 
-  const objectiveSections = sections.filter((s) => !s.isPractical);
-  const practicalSections = sections.filter((s) => s.isPractical);
+  const objectiveSections = sections.filter((s) => !s.isPractical && !s.isDescriptive);
+  const practicalSections = sections.filter((s) => s.isPractical || s.isDescriptive);
 
   // Part A: Objective Sections Breakdown + Reconciled Subtotal Row
   if (objectiveSections.length > 0) {
@@ -786,13 +858,17 @@ export function generateStudentReportPDF(
     y += 12.2;
   }
 
-  // Part B: Practical Coding Summary Box
+  // Part B: Practical or Descriptive Summary Box
   if (practicalSections.length > 0 || pracSummary.totalChallenges > 0) {
     y = checkPageBreak(doc, y, 25);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.setTextColor(5, 25, 47);
-    doc.text('Part B: Practical Coding Section', MARGIN, y);
+    doc.text(
+      hasDescriptiveOnly ? 'Part B: Descriptive Written Section' : 'Part B: Practical Coding Section',
+      MARGIN,
+      y
+    );
     y += 3.5;
 
     doc.setFillColor(0, 80, 117);
@@ -800,7 +876,7 @@ export function generateStudentReportPDF(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(255, 255, 255);
-    doc.text('Practical Component', MARGIN + 3, y + 4.5);
+    doc.text(hasDescriptiveOnly ? 'Descriptive Component' : 'Practical Component', MARGIN + 3, y + 4.5);
     doc.text('Tasks', MARGIN + 78, y + 4.5, { align: 'center' });
     doc.text('Submitted', MARGIN + 98, y + 4.5, { align: 'center' });
     doc.text('Evaluation Summary', MARGIN + 112, y + 4.5);
@@ -808,7 +884,9 @@ export function generateStudentReportPDF(
     doc.text('Score', MARGIN + 177, y + 4.5, { align: 'right' });
     y += 6.5;
 
-    const pracLabel = practicalSections[0]?.title || 'Section 7: Practical Coding Challenges';
+    const pracLabel =
+      practicalSections[0]?.title ||
+      (hasDescriptiveOnly ? 'Descriptive Learning Report' : 'Section 7: Practical Coding Challenges');
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(226, 232, 240);
     doc.setLineWidth(0.25);
@@ -855,7 +933,11 @@ export function generateStudentReportPDF(
     doc.setTextColor(71, 85, 105);
     const pracFooterNote =
       pracSummary.pendingCount > 0
-        ? 'Practical coding challenges are graded by an instructor using criteria rubrics. Detailed task status appears on Page 3.'
+        ? hasDescriptiveOnly
+          ? 'Descriptive responses are graded by an instructor using criteria rubrics. Detailed rubric status appears on Page 3.'
+          : 'Practical coding challenges are graded by an instructor using criteria rubrics. Detailed task status appears on Page 3.'
+        : hasDescriptiveOnly
+        ? 'Detailed criterion-by-criterion scoring and written instructor feedback for the descriptive report appear on Page 3.'
         : 'Detailed criterion-by-criterion scoring and written instructor feedback for all practical tasks appear on Page 3.';
     doc.text(pracFooterNote, MARGIN + 3, y + 4.1);
     y += 6;
@@ -1051,6 +1133,9 @@ export function generateStudentReportPDF(
       'HTML Foundations',
       'Core CSS & Layout',
       'Interactive & Responsive CSS',
+      'AI Foundations & Prompting',
+      'AI in Business & Decision-Making',
+      'Office Productivity, Planning & Reporting',
     ];
 
     for (const groupName of moduleGroups) {
@@ -1203,9 +1288,9 @@ export function generateStudentReportPDF(
   }
 
   // =========================================================================
-  // PAGE 3 — PRACTICAL ASSESSMENT & OFFICIAL AUTHORIZATION
+  // PAGE 3 — PRACTICAL / DESCRIPTIVE ASSESSMENT & OFFICIAL AUTHORIZATION
   // =========================================================================
-  const practicalResults = report.questionResults.filter((q) => q.type === 'practical');
+  const practicalResults = manualQuestions;
   if (practicalResults.length > 0) {
     doc.addPage();
     y = 18;
@@ -1213,7 +1298,13 @@ export function generateStudentReportPDF(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12.5);
     doc.setTextColor(5, 25, 47);
-    doc.text('Practical Coding Assessment & Authorization', MARGIN, y);
+    doc.text(
+      hasDescriptiveOnly
+        ? 'Descriptive Assessment & Authorization'
+        : 'Practical Coding Assessment & Authorization',
+      MARGIN,
+      y
+    );
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
@@ -1240,14 +1331,18 @@ export function generateStudentReportPDF(
       // Measure every dynamic element upfront so card border encloses all text without clipping
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.8);
-      const challengeTitleLines = doc.splitTextToSize(`Challenge ${idx + 1}: ${q.topic} — ${q.concept}`, 140);
+      const cardHeadingPrefix = q.type === 'descriptive' ? `Report ${idx + 1}` : `Challenge ${idx + 1}`;
+      const challengeTitleLines = doc.splitTextToSize(`${cardHeadingPrefix}: ${q.topic} — ${q.concept}`, 140);
       const headerHeight = Math.max(6.2, challengeTitleLines.length * 3.5 + 2.5);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.9);
       const criteriaMeasured = (q.criterionResults || []).map((crit) => ({
         crit,
-        lines: doc.splitTextToSize(`• ${crit.description}`, 136),
+        lines: doc.splitTextToSize(
+          crit.title ? `• ${crit.title}: ${crit.description}` : `• ${crit.description}`,
+          136
+        ),
       }));
       const criteriaHeight = criteriaMeasured.reduce((sum, item) => sum + item.lines.length * 3.2 + 0.6, 0);
 
@@ -1454,6 +1549,10 @@ export function generateInstructorReportPDF(
 
   y += 29;
 
+  const hasAuditDesc = report.questionResults.some((q) => q.type === 'descriptive');
+  const hasAuditPrac = report.questionResults.some((q) => q.type === 'practical');
+  const manualAuditLabel = hasAuditDesc && !hasAuditPrac ? 'Descriptive' : 'Practical';
+
   // Marks Breakdown Box
   doc.setFillColor(5, 25, 47); // #05192F
   doc.rect(MARGIN, y, CONTENT_WIDTH, 12, 'F');
@@ -1461,7 +1560,7 @@ export function generateInstructorReportPDF(
   doc.setFontSize(8.5);
   doc.setTextColor(255, 255, 255);
   doc.text(
-    `Total Score: ${report.marksObtained} / ${report.totalMarks} (${report.percentage}%)   |   Auto-Scored: ${report.autoMarksObtained} pts   |   Practical: ${report.manualMarksObtained} pts`,
+    `Total Score: ${report.marksObtained} / ${report.totalMarks} (${report.percentage}%)   |   Auto-Scored: ${report.autoMarksObtained} pts   |   ${manualAuditLabel}: ${report.manualMarksObtained} pts`,
     MARGIN + 4,
     y + 7.5
   );
@@ -1558,12 +1657,15 @@ export function generateInstructorReportPDF(
       : String(q.correctAnswer);
     doc.text(doc.splitTextToSize(correctStr, CONTENT_WIDTH - 38)[0] || '', MARGIN + 32, y + 15);
 
-    if (q.type === 'practical') {
+    if (q.type === 'practical' || q.type === 'descriptive') {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.5);
       doc.setTextColor(71, 85, 105);
-      const critText = q.criterionResults?.map(c => `${c.description}: ${c.marksAwarded}/${c.maxMarks}`).join(' | ') || 'Pending grading';
-      doc.text(`Rubric Criteria: ${critText}`, MARGIN + 3, y + 21);
+      const critText =
+        q.criterionResults
+          ?.map((c) => `${c.title || c.description}: ${c.marksAwarded}/${c.maxMarks}`)
+          .join(' | ') || 'Pending grading';
+      doc.text(doc.splitTextToSize(`Rubric Criteria: ${critText}`, CONTENT_WIDTH - 6)[0] || '', MARGIN + 3, y + 21);
     } else {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.5);
