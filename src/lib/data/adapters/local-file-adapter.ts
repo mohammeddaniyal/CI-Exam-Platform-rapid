@@ -73,10 +73,12 @@ import {
   ExamRepositoryError,
   ExamSettingsSummaryData,
   InstructorSubmissionDetailData,
+  MonitorBatchSessionSummary,
   SubmissionSessionSnapshot,
   UpdateExamConfigInput,
 } from '../repository-types';
 import {
+  applyMonitorSessionFilter,
   assertActiveTabOwnership,
   buildApprovedQuestionBankSummaries,
   buildAttemptShuffleOrders,
@@ -98,6 +100,7 @@ import {
   hasDefaultExamBlueprintMismatch,
   isManualGradedQuestionType,
   resolveFocusConfig,
+  resolveQuestionForSubmission,
   validateAndSanitizeStudentAnswer,
   validatePracticalCriteriaMarks,
   DEFAULT_EXAM_ID,
@@ -2123,7 +2126,11 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     return list;
   }
 
-  async getExamMonitorData(examId: string, nowMs = Date.now()): Promise<ExamMonitorData> {
+  async getExamMonitorData(
+    examId: string,
+    nowMs = Date.now(),
+    options?: { sessionId?: string }
+  ): Promise<ExamMonitorData> {
     this.seedData();
     const exam = this.stores.examsStore.get(examId);
     if (!exam) throw new Error(`Examination ${examId} not found.`);
@@ -2181,14 +2188,39 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
 
     sessions.sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());
 
-    return {
-      exam,
-      config: normalizeExamSessionConfig(exam),
-      availability: checkExamAvailability(exam, nowMs),
-      overview: computeMonitorOverview(sessions),
-      sessions,
-      recentEvents: await this.listSessionEvents({ examId, limit: 50, sortOrder: 'desc' }),
-    };
+    const examSessions: MonitorBatchSessionSummary[] = Array.from(
+      this.stores.examSessionsStore.values()
+    )
+      .filter((s) => s.examId === examId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .map((s) => {
+        const inst = this.stores.instructorsStore.get(s.instructorId);
+        return {
+          id: s.id,
+          examId: s.examId,
+          title: s.title,
+          instructorId: s.instructorId,
+          instructorName: inst?.displayName || s.instructorId,
+          durationMinutes: s.durationMinutes,
+          status: s.status,
+          startedAt: s.startedAt,
+          closedAt: s.closedAt,
+          ...(this.isDemoStore ? { isDemo: true } : {}),
+        };
+      });
+
+    return applyMonitorSessionFilter(
+      {
+        exam,
+        config: normalizeExamSessionConfig(exam),
+        availability: checkExamAvailability(exam, nowMs),
+        overview: computeMonitorOverview(sessions),
+        sessions,
+        recentEvents: await this.listSessionEvents({ examId, limit: 50, sortOrder: 'desc' }),
+        examSessions,
+      },
+      options?.sessionId
+    );
   }
 
   async getExamSettingsSummary(
@@ -2231,11 +2263,13 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     const sub = await this.getSubmission(submissionId);
     if (!sub) throw new Error(`Submission ${submissionId} not found.`);
 
+    const exam = this.stores.examsStore.get(sub.examId)!;
     const qLookup = this.getQuestionLookupForExam(sub.examId);
-    const q = qLookup.get(questionId);
-    if (!q || !isManualGradedQuestionType(q.type)) {
+    const rawQ = qLookup.get(questionId);
+    if (!rawQ || !isManualGradedQuestionType(rawQ.type)) {
       throw new Error(`Question ${questionId} does not support manual rubric grading.`);
     }
+    const q = resolveQuestionForSubmission(rawQ, sub, exam);
 
     const totalAwarded = validatePracticalCriteriaMarks(q, criteriaMarks);
 
@@ -2249,7 +2283,6 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
       gradedAt: new Date().toISOString(),
     };
 
-    const exam = this.stores.examsStore.get(sub.examId)!;
     const report = evaluateSubmissionAgainstExam(sub, exam, qLookup);
 
     sub.marksObtained = report.marksObtained;

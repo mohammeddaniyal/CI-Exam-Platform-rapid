@@ -37,7 +37,7 @@ export default async function InstructorLayout({
                 <FileText className="w-4 h-4 text-sky-300" /> Examinations
               </Button>
             </Link>
-            <Link href="/instructor/exams/exam-html-css-foundations/monitor">
+            <Link href="/instructor/monitor">
               <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-slate-100 hover:text-white hover:bg-white/10">
                 <Activity className="w-4 h-4 text-emerald-400" /> Live Monitor
               </Button>

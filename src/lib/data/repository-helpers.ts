@@ -34,7 +34,12 @@ import {
 } from '@/data/exam-blueprint';
 import { SAMPLE_QUESTIONS } from '@/data/sample-questions';
 import { ALL_BBA_QUESTIONS, BBA_QUESTIONS } from '@/data/bba-questions';
-import { BBA_EXAM_ID, BBA_LEGACY_EXAM_ID } from '@/data/bba-exam-blueprint';
+import {
+  BBA_EXAM_ID,
+  BBA_LEGACY_EXAM_ID,
+  BBA_LEGACY_EXAM_TOTAL_MARKS,
+  HISTORICAL_BBA_90_QUESTION_MARKS,
+} from '@/data/bba-exam-blueprint';
 import {
   DEFAULT_FOCUS_MODE_CONFIG,
   DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
@@ -44,6 +49,10 @@ import {
   isTerminalSessionStatus,
   normalizeExamSessionConfig,
 } from '@/lib/session/session-engine';
+import type {
+  ExamMonitorData,
+  MonitorBatchSessionSummary,
+} from './repository-types';
 import { evaluateSubmission } from '@/lib/evaluation/evaluator';
 import { ExamRepositoryError, SubmissionSessionSnapshot } from './repository-types';
 
@@ -668,6 +677,41 @@ export function validatePracticalCriteriaMarks(
   return totalAwarded;
 }
 
+export function resolveQuestionForSubmission(
+  question: Question,
+  sub: Pick<ExamSubmission, 'status' | 'totalMarks'>,
+  exam: Pick<Exam, 'id'>
+): Question {
+  const preserveHistorical90 =
+    sub.status !== 'in_progress' &&
+    Number(sub.totalMarks) === BBA_LEGACY_EXAM_TOTAL_MARKS &&
+    (exam.id === BBA_LEGACY_EXAM_ID || exam.id === BBA_EXAM_ID);
+
+  if (!preserveHistorical90) {
+    return question;
+  }
+
+  const legacyMarks = HISTORICAL_BBA_90_QUESTION_MARKS[question.id];
+  if (typeof legacyMarks !== 'number' || legacyMarks === question.marks) {
+    return question;
+  }
+
+  return {
+    ...question,
+    marks: legacyMarks,
+    ...(question.practicalCriteria && question.practicalCriteria.length === 1
+      ? {
+          practicalCriteria: [
+            {
+              ...question.practicalCriteria[0],
+              marks: legacyMarks,
+            },
+          ],
+        }
+      : {}),
+  };
+}
+
 export function evaluateSubmissionAgainstExam(
   sub: ExamSubmission,
   exam: Exam,
@@ -677,8 +721,25 @@ export function evaluateSubmissionAgainstExam(
   const canonicalQuestions: Question[] = [];
   for (const qId of allQIds) {
     const q = questionLookup.get(qId);
-    if (q) canonicalQuestions.push(q);
+    if (q) canonicalQuestions.push(resolveQuestionForSubmission(q, sub, exam));
   }
+
+  const preserveHistorical90 =
+    sub.status !== 'in_progress' &&
+    Number(sub.totalMarks) === BBA_LEGACY_EXAM_TOTAL_MARKS &&
+    (exam.id === BBA_LEGACY_EXAM_ID || exam.id === BBA_EXAM_ID);
+
+  const effectiveSections =
+    preserveHistorical90 && exam.sections
+      ? exam.sections.map((sec) => ({
+          ...sec,
+          marks: sec.questionIds.reduce(
+            (sum, qId) =>
+              sum + (HISTORICAL_BBA_90_QUESTION_MARKS[qId] ?? questionLookup.get(qId)?.marks ?? 0),
+            0
+          ),
+        }))
+      : exam.sections;
 
   return evaluateSubmission(canonicalQuestions, Object.values(sub.answers || {}), {
     submissionId: sub.id,
@@ -689,8 +750,44 @@ export function evaluateSubmissionAgainstExam(
     studentReference: sub.studentReference,
     passingPercentage: exam.passingPercentage,
     practicalGrades: sub.practicalGrades,
-    sections: exam.sections,
+    sections: effectiveSections,
   });
+}
+
+export function applyMonitorSessionFilter(
+  data: ExamMonitorData,
+  sessionId?: string
+): ExamMonitorData {
+  const normalizedId = sessionId?.trim();
+  const batches: MonitorBatchSessionSummary[] = data.examSessions ?? [];
+
+  if (!normalizedId) {
+    return {
+      ...data,
+      examSessions: batches,
+      selectedSession: null,
+    };
+  }
+
+  const selectedSession = batches.find((b) => b.id === normalizedId) ?? null;
+  if (!selectedSession) {
+    throw new ExamRepositoryError('Examination session not found for this examination.', 404);
+  }
+
+  const filteredSessions = data.sessions.filter((s) => s.examSessionId === normalizedId);
+  const allowedSubIds = new Set(filteredSessions.map((s) => s.id));
+  const filteredEvents = data.recentEvents.filter(
+    (ev) => !ev.submissionId || allowedSubIds.has(ev.submissionId)
+  );
+
+  return {
+    ...data,
+    overview: computeMonitorOverview(filteredSessions),
+    sessions: filteredSessions,
+    recentEvents: filteredEvents,
+    examSessions: batches,
+    selectedSession,
+  };
 }
 
 export function buildSubmissionListSummary(sub: ExamSubmission): SubmissionListSummary {

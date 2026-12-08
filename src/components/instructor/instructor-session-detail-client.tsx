@@ -23,6 +23,7 @@ import {
   ExternalLink,
   ShieldCheck,
   RotateCcw,
+  Activity,
 } from 'lucide-react';
 
 export function InstructorSessionDetailClient({
@@ -220,6 +221,11 @@ export function InstructorSessionDetailClient({
               <Lock className="w-3.5 h-3.5" /> Close Session
             </Button>
           )}
+          <Link href={`/instructor/exams/${session.examId}/monitor?sessionId=${encodeURIComponent(session.id)}`}>
+            <Button variant="outline" size="sm" className="gap-1.5 text-xs text-[#005075]">
+              <Activity className="w-3.5 h-3.5" /> Live Monitor
+            </Button>
+          </Link>
           <Button variant="ghost" size="sm" onClick={refreshDetail} className="gap-1.5 text-xs">
             <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </Button>

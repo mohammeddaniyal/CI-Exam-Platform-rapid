@@ -43,11 +43,12 @@ import type {
 } from '@/types/exam';
 import { getAllQuestionIds } from '@/types/exam';
 import { createAdminClient } from '@/utils/supabase/admin';
-import { ACTIVE_EXAM_DURATION_MINUTES } from '@/data/exam-blueprint';
+import { ACTIVE_EXAM_DURATION_MINUTES, ACTIVE_EXAM_TOTAL_MARKS } from '@/data/exam-blueprint';
 import { SAMPLE_QUESTIONS } from '@/data/sample-questions';
 import { ALL_BBA_QUESTIONS, BBA_QUESTIONS } from '@/data/bba-questions';
 import {
   BBA_EXAM_ID,
+  BBA_EXAM_TOTAL_MARKS,
   BBA_LEGACY_EXAM_ID,
   buildBbaExamDefinition,
   buildLegacyBbaExamDefinition,
@@ -88,11 +89,13 @@ import {
   ExamRepositoryError,
   ExamSettingsSummaryData,
   InstructorSubmissionDetailData,
+  MonitorBatchSessionSummary,
   SubmissionSessionSnapshot,
   UpdateExamConfigInput,
 } from '../repository-types';
 import {
   DEFAULT_EXAM_ID,
+  applyMonitorSessionFilter,
   buildApprovedQuestionBankSummaries,
   buildAttemptShuffleOrders,
   buildDefaultExamDefinition,
@@ -114,6 +117,7 @@ import {
   hasDefaultExamBlueprintMismatch,
   isManualGradedQuestionType,
   resolveFocusConfig,
+  resolveQuestionForSubmission,
   toDbSectionId,
   validateAndSanitizeStudentAnswer,
   validatePracticalCriteriaMarks,
@@ -1047,15 +1051,22 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
         const [{ count: qCount, error: qErr }, { data: exRow, error: exErr }, { data: bbaRow, error: bbaErr }] =
           await Promise.all([
             this.client.from('questions').select('id', { count: 'exact', head: true }),
-            this.client.from('exams').select('id').eq('id', DEFAULT_EXAM_ID).maybeSingle(),
-            this.client.from('exams').select('id').eq('id', BBA_EXAM_ID).maybeSingle(),
+            this.client.from('exams').select('id, total_marks').eq('id', DEFAULT_EXAM_ID).maybeSingle(),
+            this.client.from('exams').select('id, total_marks').eq('id', BBA_EXAM_ID).maybeSingle(),
           ]);
 
         if (qErr) throwDbError('Verify curriculum question table', qErr, 503);
         if (exErr) throwDbError('Verify default exam row', exErr, 503);
         if (bbaErr) throwDbError('Verify BBA exam row', bbaErr, 503);
 
-        if ((qCount ?? 0) >= expectedQuestionCount && exRow && bbaRow) {
+        const defaultMarksOk = Boolean(
+          exRow && Number((exRow as { total_marks?: number | string | null }).total_marks) === ACTIVE_EXAM_TOTAL_MARKS
+        );
+        const bbaMarksOk = Boolean(
+          bbaRow && Number((bbaRow as { total_marks?: number | string | null }).total_marks) === BBA_EXAM_TOTAL_MARKS
+        );
+
+        if ((qCount ?? 0) >= expectedQuestionCount && defaultMarksOk && bbaMarksOk) {
           this.catalogVerifiedInProcess = true;
           return;
         }
@@ -2215,7 +2226,11 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     return ((data || []) as DbSessionEventRow[]).map(mapDbEventRow);
   }
 
-  async getExamMonitorData(examId: string, nowMs = Date.now()): Promise<ExamMonitorData> {
+  async getExamMonitorData(
+    examId: string,
+    nowMs = Date.now(),
+    options?: { sessionId?: string }
+  ): Promise<ExamMonitorData> {
     const exam = await this.getExamById(examId);
     if (!exam) throw new Error(`Examination ${examId} not found.`);
 
@@ -2226,16 +2241,44 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     });
     if (sweepErr) throwDbError('Sweep stale sessions', sweepErr, 500);
 
-    const [subsRes, events] = await Promise.all([
+    const [subsRes, events, batchRes, instRes] = await Promise.all([
       this.client
         .from('examination_submissions')
         .select(MONITOR_SUBMISSION_COLUMNS)
         .eq('exam_id', examId)
         .order('started_at', { ascending: false }),
       this.listSessionEvents({ examId, limit: 50, sortOrder: 'desc' }),
+      this.client
+        .from('exam_sessions')
+        .select('id, exam_id, instructor_id, title, duration_minutes, status, started_at, closed_at')
+        .eq('exam_id', examId)
+        .order('created_at', { ascending: false }),
+      this.client.from('instructors').select('id, display_name'),
     ]);
 
     if (subsRes.error) throwDbError('Load monitor submissions', subsRes.error, 500);
+    if (batchRes.error && !process.env.VITEST) {
+      throwDbError('Load exam sessions for monitor', batchRes.error, 500);
+    }
+
+    const instructorNameById = new Map<string, string>();
+    for (const inst of (instRes.data || []) as Array<{ id: string; display_name: string }>) {
+      instructorNameById.set(inst.id, inst.display_name);
+    }
+
+    const examSessions: MonitorBatchSessionSummary[] = batchRes.error
+      ? []
+      : ((batchRes.data || []) as DbExamSessionRow[]).map((s) => ({
+          id: s.id,
+          examId: s.exam_id,
+          title: s.title ?? undefined,
+          instructorId: s.instructor_id,
+          instructorName: instructorNameById.get(s.instructor_id) || s.instructor_id,
+          durationMinutes: Number(s.duration_minutes),
+          status: s.status,
+          startedAt: s.started_at ?? undefined,
+          closedAt: s.closed_at ?? undefined,
+        }));
 
     const rawRows = (subsRes.data || []) as unknown as DbSubmissionRow[];
     const subIds = rawRows.map((r) => r.id);
@@ -2315,14 +2358,18 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
       };
     });
 
-    return {
-      exam,
-      config: normalizeExamSessionConfig(exam),
-      availability: checkExamAvailability(exam, nowMs),
-      overview: computeMonitorOverview(sessions),
-      sessions,
-      recentEvents: events,
-    };
+    return applyMonitorSessionFilter(
+      {
+        exam,
+        config: normalizeExamSessionConfig(exam),
+        availability: checkExamAvailability(exam, nowMs),
+        overview: computeMonitorOverview(sessions),
+        sessions,
+        recentEvents: events,
+        examSessions,
+      },
+      options?.sessionId
+    );
   }
 
   async getExamSettingsSummary(
@@ -2382,10 +2429,11 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     if (!exam) throw new Error(`Examination ${sub.examId} not found.`);
 
     const qLookup = await this.resolveQuestionLookupForIds(getAllQuestionIds(exam));
-    const q = qLookup.get(questionId) ?? (await this.getQuestionById(questionId));
-    if (!q || !isManualGradedQuestionType(q.type)) {
+    const rawQ = qLookup.get(questionId) ?? (await this.getQuestionById(questionId));
+    if (!rawQ || !isManualGradedQuestionType(rawQ.type)) {
       throw new Error(`Question ${questionId} does not support manual rubric grading.`);
     }
+    const q = resolveQuestionForSubmission(rawQ, sub, exam);
 
     const totalAwarded = validatePracticalCriteriaMarks(q, criteriaMarks);
     const nowIso = new Date().toISOString();

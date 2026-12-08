@@ -328,10 +328,10 @@ describe('Development Demo Mode & Production Isolation', () => {
 
     for (const [qId, critId, marks] of [
       ['BBA-D41', 'BBA-D41-R1', 5],
-      ['BBA-D42', 'BBA-D42-R1', 4],
-      ['BBA-D43', 'BBA-D43-R1', 4],
-      ['BBA-D44', 'BBA-D44-R1', 4],
-      ['BBA-D45', 'BBA-D45-R1', 8],
+      ['BBA-D42', 'BBA-D42-R1', 5],
+      ['BBA-D43', 'BBA-D43-R1', 5],
+      ['BBA-D44', 'BBA-D44-R1', 5],
+      ['BBA-D45', 'BBA-D45-R1', 5],
     ] as const) {
       const gradeRes = await gradeSubmissionRoute(
         makeJsonReq(
@@ -400,6 +400,7 @@ describe('Development Demo Mode & Production Isolation', () => {
     expect(verifyRes.status).toBe(200);
     const verified = await verifyRes.json();
     expect(verified.status).toBe('published');
+    expect(verified.result.totalMarks).toBe(100);
     expect(verified.result.marksObtained).toBe(65); // 40 auto + 25 manual
 
     const resultCookie = extractSetCookieValue(verifyRes, RESULT_AUTH_COOKIE_NAME)!;

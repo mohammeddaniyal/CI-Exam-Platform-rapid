@@ -29,6 +29,8 @@ import {
   BBA_EXAM_TITLE,
   BBA_EXAM_TOTAL_MARKS,
   BBA_LEGACY_EXAM_ID,
+  BBA_LEGACY_EXAM_TOTAL_MARKS,
+  HISTORICAL_BBA_90_QUESTION_MARKS,
   buildBbaExamDefinition,
   buildLegacyBbaExamDefinition,
 } from '../src/data/bba-exam-blueprint';
@@ -160,13 +162,25 @@ function pdfRawUnescaped(pdfBytes: Uint8Array): string {
 }
 
 describe('BBA Question Bank, Blueprint & Static Source Verification', () => {
-  it('matches all 40 MCQs and legacy BBA-041 against BBA-QUESTIONS.json and splits active Section 9 into 5 focused descriptive questions totaling 30 marks', () => {
+  it('matches all 40 MCQs and legacy BBA-041 against BBA-QUESTIONS.json and allocates 70 MCQ + 30 descriptive (6x5) totaling 100 marks', () => {
     const raw = loadReferenceJson();
     expect(raw.questions).toHaveLength(41);
     expect(BBA_QUESTIONS).toHaveLength(45);
     expect(BBA_LEGACY_QUESTIONS).toHaveLength(1);
     expect(ALL_BBA_QUESTIONS).toHaveLength(46);
 
+    const UPGRADED_MEDIUM_MCQ_IDS = new Set([
+      'BBA-007',
+      'BBA-013',
+      'BBA-016',
+      'BBA-021',
+      'BBA-024',
+      'BBA-027',
+      'BBA-032',
+      'BBA-034',
+      'BBA-036',
+      'BBA-040',
+    ]);
     const jsonById = new Map(raw.questions.map((q) => [q.id, q]));
     const seenIds = new Set<string>();
 
@@ -188,7 +202,9 @@ describe('BBA Question Bank, Blueprint & Static Source Verification', () => {
         expect(refQ).toBeDefined();
         expect(q.statement).toBe(refQ!.statement);
         expect(q.topic).toBe(refQ!.topic);
-        expect(q.marks).toBe(refQ!.marks);
+        const expectedMarks = UPGRADED_MEDIUM_MCQ_IDS.has(q.id) ? 2 : refQ!.marks;
+        expect(q.marks).toBe(expectedMarks);
+        expect(HISTORICAL_BBA_90_QUESTION_MARKS[q.id]).toBe(refQ!.marks);
         expect(q.options).toHaveLength(4);
         expect(q.options!.map((o) => o.id)).toEqual(refQ!.options!.map((o) => o.id));
         expect(q.correctAnswer).toBe(refQ!.correctAnswer);
@@ -224,7 +240,7 @@ describe('BBA Question Bank, Blueprint & Static Source Verification', () => {
       'BBA-D44',
       'BBA-D45',
     ]);
-    expect(descriptiveQs.map((q) => q.marks)).toEqual([5, 5, 5, 5, 10]);
+    expect(descriptiveQs.map((q) => q.marks)).toEqual([6, 6, 6, 6, 6]);
 
     const legacyQ41 = BBA_LEGACY_QUESTIONS[0];
     const refQ41 = jsonById.get('BBA-041')!;
@@ -236,13 +252,13 @@ describe('BBA Question Bank, Blueprint & Static Source Verification', () => {
     expect(easyMcqCount).toBe(20);
     expect(easyMcqMarks).toBe(40);
     expect(mediumMcqCount).toBe(20);
-    expect(mediumMcqMarks).toBe(20);
+    expect(mediumMcqMarks).toBe(30);
     expect(descriptiveCount).toBe(5);
     expect(descriptiveMarks).toBe(30);
-    expect(easyMcqMarks + mediumMcqMarks + descriptiveMarks).toBe(90);
+    expect(easyMcqMarks + mediumMcqMarks + descriptiveMarks).toBe(100);
   });
 
-  it('builds the 9-section v2 BBA exam blueprint totaling 90 marks across 45 questions with closed legacy fallback', () => {
+  it('builds the 9-section v2 BBA exam blueprint totaling 100 marks across 45 questions with closed 90-mark legacy fallback', () => {
     const raw = loadReferenceJson();
     const exam = buildBbaExamDefinition(buildStaticQuestionMap());
     const legacyExam = buildLegacyBbaExamDefinition(buildStaticQuestionMap());
@@ -253,12 +269,12 @@ describe('BBA Question Bank, Blueprint & Static Source Verification', () => {
     expect(exam.durationMinutes).toBe(BBA_EXAM_DURATION_MINUTES);
     expect(exam.durationMinutes).toBe(75);
     expect(exam.totalMarks).toBe(BBA_EXAM_TOTAL_MARKS);
-    expect(exam.totalMarks).toBe(90);
+    expect(exam.totalMarks).toBe(100);
     expect(exam.passingPercentage).toBe(BBA_EXAM_PASSING_PERCENTAGE);
     expect(Math.round(((exam.passingPercentage ?? 0) / 100) * exam.totalMarks)).toBe(
       BBA_EXAM_PASSING_MARKS
     );
-    expect(BBA_EXAM_PASSING_MARKS).toBe(36);
+    expect(BBA_EXAM_PASSING_MARKS).toBe(40);
     expect(exam.allowPartialCredit).toBe(false);
     expect(exam.sections).toHaveLength(9);
 
@@ -267,13 +283,14 @@ describe('BBA Question Bank, Blueprint & Static Source Verification', () => {
     expect(new Set(mappedQuestionIds).size).toBe(45);
     expect(
       exam.sections.reduce((sum, s) => sum + (s.marks ?? 0), 0)
-    ).toBe(90);
+    ).toBe(100);
+    expect(exam.sections.map((s) => s.marks)).toEqual([10, 11, 10, 14, 9, 7, 5, 4, 30]);
 
     for (let i = 0; i < 8; i++) {
       expect(exam.sections[i].id).toBe(raw.sections[i].id);
       expect(exam.sections[i].title).toBe(raw.sections[i].title);
       expect(exam.sections[i].questionIds).toEqual(raw.sections[i].questionIds);
-      expect(exam.sections[i].marks).toBe(raw.sections[i].marks);
+      expect(exam.sections[i].marks).toBe(BBA_EXAM_SECTIONS[i].marks);
     }
     expect(exam.sections[8].id).toBe('BBA-SEC-09');
     expect(BBA_EXAM_SECTIONS[8].questionIds).toEqual([
@@ -287,6 +304,8 @@ describe('BBA Question Bank, Blueprint & Static Source Verification', () => {
 
     expect(legacyExam.id).toBe(BBA_LEGACY_EXAM_ID);
     expect(legacyExam.status).toBe('closed');
+    expect(legacyExam.totalMarks).toBe(BBA_LEGACY_EXAM_TOTAL_MARKS);
+    expect(legacyExam.passingPercentage).toBe(40);
     expect(legacyExam.sections[8].questionIds).toEqual(['BBA-041']);
   });
 
@@ -348,7 +367,7 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
     );
     expect(sanitizedDescQ.type).toBe('descriptive');
     expect(sanitizedDescQ.shortTitle).toBe('Understanding AI');
-    expect(sanitizedDescQ.marks).toBe(5);
+    expect(sanitizedDescQ.marks).toBe(6);
     expect(sanitizedDescQ.instructions).toHaveLength(2);
     expect(sanitizedDescQ.practicalCriteria).toHaveLength(1);
 
@@ -416,14 +435,17 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
     );
     expect(oversizedDescriptive.status).toBe(400);
 
-    // 5. Answer 10 easy MCQs (20 marks) + 6 moderate MCQs (6 marks) = 26 objective marks
-    //    plus wrong answers on the remaining MCQs, and multiline essay for BBA-041
+    // 5. Answer 10 easy MCQs (20 marks) + 6 medium MCQs
+    //    plus wrong answers on the remaining MCQs, and multiline essays for Section 9
     const easyQuestions = BBA_QUESTIONS.filter(
       (q) => q.type === 'single-choice' && q.difficulty === 'easy'
     );
     const mediumQuestions = BBA_QUESTIONS.filter(
       (q) => q.type === 'single-choice' && q.difficulty === 'medium'
     );
+    const expectedAutoMarks =
+      easyQuestions.slice(0, 10).reduce((sum, q) => sum + q.marks, 0) +
+      mediumQuestions.slice(0, 6).reduce((sum, q) => sum + q.marks, 0);
 
     for (let i = 0; i < easyQuestions.length; i++) {
       const q = easyQuestions[i];
@@ -638,7 +660,7 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
         'POST',
         {
           questionId: 'BBA-D41',
-          criteriaMarks: { 'BBA-D41-R1': 6 },
+          criteriaMarks: { 'BBA-D41-R1': 7 },
         },
         instructorCookies
       ),
@@ -660,15 +682,15 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
     );
     expect(nonNumericCritRes.status).toBe(400);
 
-    // 11. Valid partial rubric marks across all 5 descriptive questions (4 + 3.5 + 4 + 3 + 6.5 = 21 / 30)
+    // 11. Valid partial rubric marks across all 5 descriptive questions (4 + 3.5 + 4.5 + 3.5 + 5.5 = 21 / 30)
     const instructorFeedback =
       'Clear explanation of SCOPE prompting and realistic Sheets + Gemini examples; quantify KPI targets further.';
     const descriptiveGradesPlan = [
       { qId: 'BBA-D41', critId: 'BBA-D41-R1', marks: 4, feedback: instructorFeedback },
       { qId: 'BBA-D42', critId: 'BBA-D42-R1', marks: 3.5, feedback: 'Good SCOPE example.' },
-      { qId: 'BBA-D43', critId: 'BBA-D43-R1', marks: 4, feedback: 'Practical department examples.' },
-      { qId: 'BBA-D44', critId: 'BBA-D44-R1', marks: 3, feedback: 'Solid Sheets + Gemini workflow.' },
-      { qId: 'BBA-D45', critId: 'BBA-D45-R1', marks: 6.5, feedback: 'Covered four tools clearly.' },
+      { qId: 'BBA-D43', critId: 'BBA-D43-R1', marks: 4.5, feedback: 'Practical department examples.' },
+      { qId: 'BBA-D44', critId: 'BBA-D44-R1', marks: 3.5, feedback: 'Solid Sheets + Gemini workflow.' },
+      { qId: 'BBA-D45', critId: 'BBA-D45-R1', marks: 5.5, feedback: 'Covered tools clearly.' },
     ];
     let gradeValidBody: {
       submission: { manualMarksObtained: number; autoMarksObtained: number; marksObtained: number };
@@ -690,9 +712,12 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
       expect(gradeRes.status).toBe(200);
       gradeValidBody = await gradeRes.json();
     }
-    expect(gradeValidBody!.submission.manualMarksObtained).toBe(21);
-    expect(gradeValidBody!.submission.autoMarksObtained).toBe(26);
-    expect(gradeValidBody!.submission.marksObtained).toBe(47);
+    const expectedManualMarks = 21;
+    const expectedTotalMarksObtained = expectedAutoMarks + expectedManualMarks;
+    const expectedPercentage = Math.round((expectedTotalMarksObtained / 100) * 1000) / 10;
+    expect(gradeValidBody!.submission.manualMarksObtained).toBe(expectedManualMarks);
+    expect(gradeValidBody!.submission.autoMarksObtained).toBe(expectedAutoMarks);
+    expect(gradeValidBody!.submission.marksObtained).toBe(expectedTotalMarksObtained);
 
     // Reload persistence check for graded descriptive submissions
     const reloadedDetail = await ExamRepository.getInstructorSubmissionDetailData(
@@ -702,7 +727,7 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
       instructorFeedback
     );
     expect(reloadedDetail!.submission.practicalGrades!['BBA-D41'].marksAwarded).toBe(4);
-    expect(reloadedDetail!.submission.practicalGrades!['BBA-D45'].marksAwarded).toBe(6.5);
+    expect(reloadedDetail!.submission.practicalGrades!['BBA-D45'].marksAwarded).toBe(5.5);
     expect(reloadedDetail!.auditSummary!.descriptiveQuestions![0].isPendingReview).toBe(false);
 
     // Finalize -> Publish
@@ -732,12 +757,12 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
     expect(publishedRes.status).toBe(200);
     const publishedBody = await publishedRes.json();
     expect(publishedBody.submission.evaluationStatus).toBe('published');
-    expect(publishedBody.submission.totalMarks).toBe(90);
-    expect(publishedBody.submission.marksObtained).toBe(47);
-    expect(publishedBody.submission.autoMarksObtained).toBe(26);
-    expect(publishedBody.submission.manualMarksObtained).toBe(21);
-    expect(publishedBody.submission.percentage).toBe(52.2);
-    expect(publishedBody.submission.passed).toBe(true);
+    expect(publishedBody.submission.totalMarks).toBe(100);
+    expect(publishedBody.submission.marksObtained).toBe(expectedTotalMarksObtained);
+    expect(publishedBody.submission.autoMarksObtained).toBe(expectedAutoMarks);
+    expect(publishedBody.submission.manualMarksObtained).toBe(expectedManualMarks);
+    expect(publishedBody.submission.percentage).toBe(expectedPercentage);
+    expect(publishedBody.submission.passed).toBe(expectedPercentage >= 40);
 
     // 12. Published /api/results/verify exposes complete scorecard & descriptiveResults
     const verifiedRes = await verifyResult(
@@ -749,23 +774,23 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
     expect(verifiedRes.status).toBe(200);
     const verifiedBody = await verifiedRes.json();
     expect(verifiedBody.status).toBe('published');
-    expect(verifiedBody.result.totalMarks).toBe(90);
-    expect(verifiedBody.result.marksObtained).toBe(47);
-    expect(verifiedBody.result.autoMarksObtained).toBe(26);
-    expect(verifiedBody.result.manualMarksObtained).toBe(21);
-    expect(verifiedBody.result.passed).toBe(true);
+    expect(verifiedBody.result.totalMarks).toBe(100);
+    expect(verifiedBody.result.marksObtained).toBe(expectedTotalMarksObtained);
+    expect(verifiedBody.result.autoMarksObtained).toBe(expectedAutoMarks);
+    expect(verifiedBody.result.manualMarksObtained).toBe(expectedManualMarks);
+    expect(verifiedBody.result.passed).toBe(expectedPercentage >= 40);
     expect(verifiedBody.result.sectionSummaries).toHaveLength(9);
     expect(verifiedBody.result.sectionSummaries[8].isDescriptive).toBe(true);
     expect(verifiedBody.result.descriptiveResults).toHaveLength(5);
     expect(verifiedBody.result.descriptiveResults[0].questionId).toBe('BBA-D41');
     expect(verifiedBody.result.descriptiveResults[0].marksAwarded).toBe(4);
-    expect(verifiedBody.result.descriptiveResults[0].marksAvailable).toBe(5);
+    expect(verifiedBody.result.descriptiveResults[0].marksAvailable).toBe(6);
     expect(verifiedBody.result.descriptiveResults[0].feedback).toBe(
       instructorFeedback
     );
     expect(verifiedBody.result.descriptiveResults[4].questionId).toBe('BBA-D45');
-    expect(verifiedBody.result.descriptiveResults[4].marksAwarded).toBe(6.5);
-    expect(verifiedBody.result.descriptiveResults[4].marksAvailable).toBe(10);
+    expect(verifiedBody.result.descriptiveResults[4].marksAwarded).toBe(5.5);
+    expect(verifiedBody.result.descriptiveResults[4].marksAvailable).toBe(6);
 
     const resultCookie = extractSetCookieValue(verifiedRes, RESULT_AUTH_COOKIE_NAME);
     expect(resultCookie).toBeTruthy();
@@ -786,8 +811,8 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
     const studentPdfRaw = pdfRawUnescaped(studentPdfBytes);
     expect(studentPdfRaw.startsWith('%PDF-')).toBe(true);
     expect(studentPdfRaw).toContain('Meera Kulkarni');
-    expect(studentPdfRaw).toContain('47 / 90');
-    expect(studentPdfRaw).toContain('26 / 60');
+    expect(studentPdfRaw).toContain(`${expectedTotalMarksObtained} / 100`);
+    expect(studentPdfRaw).toContain(`${expectedAutoMarks} / 70`);
     expect(studentPdfRaw).toContain('21 / 30');
     expect(studentPdfRaw).toContain('DESCRIPTIVE');
     expect(studentPdfRaw).toContain('Understanding Artificial Intelligence');
@@ -840,7 +865,7 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
     ).toBeGreaterThan(2000);
   }, 30000);
 
-  it('enforces exact 36/90 (40%) pass boundary and treats whitespace-only descriptive responses as unattempted', () => {
+  it('enforces exact 40/100 (40%) pass boundary and treats whitespace-only descriptive responses as unattempted', () => {
     const exam = buildBbaExamDefinition(buildStaticQuestionMap());
     const easyQs = BBA_QUESTIONS.filter(
       (q) => q.type === 'single-choice' && q.difficulty === 'easy'
@@ -849,7 +874,7 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
       (q) => q.type === 'single-choice' && q.difficulty === 'medium'
     );
 
-    // 10 easy = 20 marks; 16 total objective marks vs 15 + 20 = 35 vs 36
+    // 10 easy = 20 marks; 20 + 19 = 39 (FAIL) vs 20 + 20 = 40 (PASS)
     const buildAnswers = (easyCorrectCount: number, descText: string) => {
       const answers: Record<
         string,
@@ -892,42 +917,42 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
     const buildGrades = (d45Marks: number) => ({
       'BBA-D41': {
         questionId: 'BBA-D41',
-        marksAwarded: 3,
-        maxMarks: 5,
-        criteriaMarks: { 'BBA-D41-R1': 3 },
+        marksAwarded: 4,
+        maxMarks: 6,
+        criteriaMarks: { 'BBA-D41-R1': 4 },
         gradedAt: '2026-12-08T00:05:00.000Z',
       },
       'BBA-D42': {
         questionId: 'BBA-D42',
-        marksAwarded: 3,
-        maxMarks: 5,
-        criteriaMarks: { 'BBA-D42-R1': 3 },
+        marksAwarded: 4,
+        maxMarks: 6,
+        criteriaMarks: { 'BBA-D42-R1': 4 },
         gradedAt: '2026-12-08T00:05:00.000Z',
       },
       'BBA-D43': {
         questionId: 'BBA-D43',
-        marksAwarded: 3,
-        maxMarks: 5,
-        criteriaMarks: { 'BBA-D43-R1': 3 },
+        marksAwarded: 4,
+        maxMarks: 6,
+        criteriaMarks: { 'BBA-D43-R1': 4 },
         gradedAt: '2026-12-08T00:05:00.000Z',
       },
       'BBA-D44': {
         questionId: 'BBA-D44',
-        marksAwarded: 3,
-        maxMarks: 5,
-        criteriaMarks: { 'BBA-D44-R1': 3 },
+        marksAwarded: 4,
+        maxMarks: 6,
+        criteriaMarks: { 'BBA-D44-R1': 4 },
         gradedAt: '2026-12-08T00:05:00.000Z',
       },
       'BBA-D45': {
         questionId: 'BBA-D45',
         marksAwarded: d45Marks,
-        maxMarks: 10,
+        maxMarks: 6,
         criteriaMarks: { 'BBA-D45-R1': d45Marks },
         gradedAt: '2026-12-08T00:05:00.000Z',
       },
     });
 
-    // Fail boundary: 10 easy = 20 auto + 15 manual = 35 / 90 (39% < 40%)
+    // Fail boundary: 10 easy = 20 auto + 19 manual = 39 / 100 (39% < 40%)
     const failReport = evaluateSubmission(
       BBA_QUESTIONS,
       Object.values(buildAnswers(10, 'Substantive response')),
@@ -941,11 +966,12 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
         practicalGrades: buildGrades(3),
       }
     );
-    expect(failReport.marksObtained).toBe(35);
-    expect(failReport.percentage).toBe(38.9);
+    expect(failReport.totalMarks).toBe(100);
+    expect(failReport.marksObtained).toBe(39);
+    expect(failReport.percentage).toBe(39);
     expect(failReport.passed).toBe(false);
 
-    // Pass boundary: 10 easy = 20 auto + 16 manual = 36 / 90 (40% >= 40%)
+    // Pass boundary: 10 easy = 20 auto + 20 manual = 40 / 100 (40% >= 40%)
     const passReport = evaluateSubmission(
       BBA_QUESTIONS,
       Object.values(buildAnswers(10, 'Substantive response')),
@@ -959,7 +985,8 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
         practicalGrades: buildGrades(4),
       }
     );
-    expect(passReport.marksObtained).toBe(36);
+    expect(passReport.totalMarks).toBe(100);
+    expect(passReport.marksObtained).toBe(40);
     expect(passReport.percentage).toBe(40);
     expect(passReport.passed).toBe(true);
 
@@ -1028,7 +1055,7 @@ describe('Supabase Adapter & SQL Migration Descriptive Contract', () => {
       flagged_for_review: false,
       fullscreen_active: true,
       connection_status: 'connected',
-      total_marks: 90,
+      total_marks: 100,
       result_version: 1,
       practical_grades: {},
     };
@@ -1163,6 +1190,7 @@ describe('Supabase Adapter & SQL Migration Descriptive Contract', () => {
     expect(dbDescRow!.type).toBe('descriptive');
     expect(dbDescRow!.domain).toBe('business');
     expect(dbDescRow!.grading_type).toBe('manual');
+    expect(dbDescRow!.marks).toBe(6);
     expect(
       (dbDescRow!.content as { shortTitle?: string }).shortTitle
     ).toBe('Understanding AI');

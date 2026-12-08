@@ -289,7 +289,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "single-choice",
     "difficulty": "medium",
-    "marks": 1,
+    "marks": 2,
     "statement": "Why is providing context important when writing a prompt?",
     "options": [
       {
@@ -559,7 +559,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "single-choice",
     "difficulty": "medium",
-    "marks": 1,
+    "marks": 2,
     "statement": "A business wants to understand customer preferences and generate social media advertisements for a new product. Which department can use AI for this purpose?",
     "options": [
       {
@@ -694,7 +694,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "single-choice",
     "difficulty": "medium",
-    "marks": 1,
+    "marks": 2,
     "statement": "A small food business wants to estimate how much stock it should prepare for the next day. How can AI help?",
     "options": [
       {
@@ -919,7 +919,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "single-choice",
     "difficulty": "medium",
-    "marks": 1,
+    "marks": 2,
     "statement": "Why should a business record expenses such as employee wages, raw materials, packaging and wastage along with its sales?",
     "options": [
       {
@@ -1054,7 +1054,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "single-choice",
     "difficulty": "medium",
-    "marks": 1,
+    "marks": 2,
     "statement": "A business compares the contribution margins of different products. What does contribution margin help it understand?",
     "options": [
       {
@@ -1189,7 +1189,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "single-choice",
     "difficulty": "medium",
-    "marks": 1,
+    "marks": 2,
     "statement": "An employee uses AI to draft an email to a customer. Before sending it, what should the employee do?",
     "options": [
       {
@@ -1414,7 +1414,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "single-choice",
     "difficulty": "medium",
-    "marks": 1,
+    "marks": 2,
     "statement": "A business owner asks AI to prepare a business plan for a new clothing store. Which of the following is an important part of that plan?",
     "options": [
       {
@@ -1504,7 +1504,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "single-choice",
     "difficulty": "medium",
-    "marks": 1,
+    "marks": 2,
     "statement": "A business receives an AI-generated suggestion to sell a product at ₹99. What should the owner check before deciding the selling price?",
     "options": [
       {
@@ -1594,7 +1594,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "single-choice",
     "difficulty": "medium",
-    "marks": 1,
+    "marks": 2,
     "statement": "A company needs to present its quarterly business performance to management. Before creating the slides, what is a useful first step?",
     "options": [
       {
@@ -1774,7 +1774,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "single-choice",
     "difficulty": "medium",
-    "marks": 1,
+    "marks": 2,
     "statement": "An employee uses AI to prepare a business report containing important figures and information. What should the employee do before sharing the report?",
     "options": [
       {
@@ -1820,7 +1820,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "descriptive",
     "difficulty": "medium",
-    "marks": 5,
+    "marks": 6,
     "statement": "A small business owner asks what Artificial Intelligence and Generative AI mean in simple terms. Explain both in plain language and give one practical example of how AI can help in everyday business work.",
     "instructions": [
       "Explain regular AI and Generative AI in everyday, non-technical language.",
@@ -1834,11 +1834,11 @@ export const BBA_QUESTIONS: Question[] = [
         "id": "BBA-D41-R1",
         "title": "Understanding Artificial Intelligence",
         "description": "Explains AI and Generative AI clearly in simple language and provides one practical everyday business example.",
-        "marks": 5
+        "marks": 6
       }
     ],
     "correctAnswer": "Evaluated manually by instructor against clear explanation of AI, Generative AI, and one everyday business example.",
-    "explanation": "Instructor rubric evaluation for Q41: Understanding AI (5 marks).",
+    "explanation": "Instructor rubric evaluation for Q41: Understanding AI (6 marks).",
     "status": "approved",
     "createdBy": "manual",
     "createdAt": "2026-12-08T00:00:00.000Z",
@@ -1859,7 +1859,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "descriptive",
     "difficulty": "medium",
-    "marks": 5,
+    "marks": 6,
     "statement": "Why do vague instructions often produce weak AI responses? Explain what makes a prompt clear and useful, and briefly describe how you would structure a prompt using the SCOPE approach (where O stands for Objective) with a simple business example.",
     "instructions": [
       "Explain why context and clear details improve AI responses.",
@@ -1873,11 +1873,11 @@ export const BBA_QUESTIONS: Question[] = [
         "id": "BBA-D42-R1",
         "title": "Communicating Effectively with AI",
         "description": "Explains what makes an effective prompt, covers the SCOPE approach, and gives a clear business example.",
-        "marks": 5
+        "marks": 6
       }
     ],
     "correctAnswer": "Evaluated manually by instructor against clear explanation of prompt quality, SCOPE structure, and example.",
-    "explanation": "Instructor rubric evaluation for Q42: Communicating with AI (5 marks).",
+    "explanation": "Instructor rubric evaluation for Q42: Communicating with AI (6 marks).",
     "status": "approved",
     "createdBy": "manual",
     "createdAt": "2026-12-08T00:00:00.000Z",
@@ -1898,7 +1898,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "descriptive",
     "difficulty": "medium",
-    "marks": 5,
+    "marks": 6,
     "statement": "Choose any two business departments (such as HR, Marketing, Finance, Sales, or Customer Support) and explain how AI can assist daily work in each department while the business team stays responsible for final decisions.",
     "instructions": [
       "Pick two distinct business departments.",
@@ -1912,11 +1912,11 @@ export const BBA_QUESTIONS: Question[] = [
         "id": "BBA-D43-R1",
         "title": "AI in Business",
         "description": "Selects two business departments and clearly explains practical AI uses alongside human decision ownership.",
-        "marks": 5
+        "marks": 6
       }
     ],
     "correctAnswer": "Evaluated manually by instructor across two selected business departments and human oversight.",
-    "explanation": "Instructor rubric evaluation for Q43: AI in Business (5 marks).",
+    "explanation": "Instructor rubric evaluation for Q43: AI in Business (6 marks).",
     "status": "approved",
     "createdBy": "manual",
     "createdAt": "2026-12-08T00:00:00.000Z",
@@ -1937,7 +1937,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "descriptive",
     "difficulty": "medium",
-    "marks": 5,
+    "marks": 6,
     "statement": "Explain how a business can combine Google Sheets and Gemini to organise sales or expense data and understand performance. Give a simple example of one business decision this could help support.",
     "instructions": [
       "Explain how clean tables/formulas in Google Sheets pair with Gemini analysis.",
@@ -1951,11 +1951,11 @@ export const BBA_QUESTIONS: Question[] = [
         "id": "BBA-D44-R1",
         "title": "Data Analysis and Business Decision-Making",
         "description": "Explains pairing Google Sheets with Gemini for sales/expense analysis and supports it with a practical business example.",
-        "marks": 5
+        "marks": 6
       }
     ],
     "correctAnswer": "Evaluated manually by instructor against Google Sheets + Gemini explanation and business decision example.",
-    "explanation": "Instructor rubric evaluation for Q44: Data Analysis (5 marks).",
+    "explanation": "Instructor rubric evaluation for Q44: Data Analysis (6 marks).",
     "status": "approved",
     "createdBy": "manual",
     "createdAt": "2026-12-08T00:00:00.000Z",
@@ -1976,7 +1976,7 @@ export const BBA_QUESTIONS: Question[] = [
     },
     "type": "descriptive",
     "difficulty": "medium",
-    "marks": 10,
+    "marks": 6,
     "statement": "Explain how any four AI or digital tools covered during the internship can help a small business, and explain why AI-generated figures, drafts, and claims must always be reviewed and verified before sharing or acting on them.",
     "instructions": [
       "Describe practical business uses for four distinct tools (e.g., ChatGPT/Gemini, Google Sheets, Gamma presentations, professional email/resume tools).",
@@ -1990,11 +1990,11 @@ export const BBA_QUESTIONS: Question[] = [
         "id": "BBA-D45-R1",
         "title": "Your Digital Toolkit & Verification",
         "description": "Covers four internship tools with clear business applications and explains why human verification of AI outputs is essential.",
-        "marks": 10
+        "marks": 6
       }
     ],
-    "correctAnswer": "Evaluated manually by instructor across four practical tools (8 marks) and verification discipline (2 marks).",
-    "explanation": "Instructor rubric evaluation for Q45: Digital Toolkit (10 marks).",
+    "correctAnswer": "Evaluated manually by instructor across four practical tools (4 marks) and verification discipline (2 marks).",
+    "explanation": "Instructor rubric evaluation for Q45: Digital Toolkit (6 marks).",
     "status": "approved",
     "createdBy": "manual",
     "createdAt": "2026-12-08T00:00:00.000Z",

@@ -425,7 +425,13 @@ export function InstructorSubmissionDetailClient({
               <ArrowLeft className="w-3.5 h-3.5" /> Back to Submissions
             </Button>
           </Link>
-          <Link href={`/instructor/exams/${exam.id}/monitor`}>
+          <Link
+            href={`/instructor/exams/${exam.id}/monitor${
+              submission.examSessionId
+                ? `?sessionId=${encodeURIComponent(submission.examSessionId)}`
+                : ''
+            }`}
+          >
             <Button variant="outline" size="sm" className="gap-1.5 text-xs text-[#005075]">
               <Activity className="w-3.5 h-3.5" /> Live Monitor
             </Button>

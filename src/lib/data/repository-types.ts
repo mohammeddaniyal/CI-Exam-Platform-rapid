@@ -6,6 +6,7 @@ import type {
   ExamSection,
   ExamSession,
   ExamSessionListItem,
+  ExamSessionStatus,
   ExamSubmission,
   InstructorProfile,
   InstructorSubmissionAuditSummary,
@@ -108,9 +109,24 @@ export interface SubmissionSessionSnapshot {
   autoSubmittedReason?: string;
 }
 
+export interface MonitorBatchSessionSummary {
+  id: string;
+  examId: string;
+  title?: string;
+  instructorId: string;
+  instructorName?: string;
+  durationMinutes: number;
+  status: ExamSessionStatus;
+  startedAt?: string;
+  closedAt?: string;
+  isDemo?: boolean;
+}
+
 export interface ExamMonitorSessionRow {
   id: string;
   examId: string;
+  examSessionId?: string;
+  enrollmentNumber?: string;
   studentReference: string;
   studentName: string;
   studentEmail?: string;
@@ -177,6 +193,8 @@ export interface ExamMonitorData {
   };
   sessions: ExamMonitorSessionRow[];
   recentEvents: SessionEvent[];
+  examSessions?: MonitorBatchSessionSummary[];
+  selectedSession?: MonitorBatchSessionSummary | null;
 }
 
 export interface ExamSettingsSummaryData {
@@ -313,7 +331,11 @@ export interface ExamRepositoryAdapter {
     limit?: number;
     sortOrder?: 'asc' | 'desc';
   }): Promise<SessionEvent[]>;
-  getExamMonitorData(examId: string, nowMs?: number): Promise<ExamMonitorData>;
+  getExamMonitorData(
+    examId: string,
+    nowMs?: number,
+    options?: { sessionId?: string }
+  ): Promise<ExamMonitorData>;
   getExamSettingsSummary(examId: string, nowMs?: number): Promise<ExamSettingsSummaryData>;
 
   gradePracticalQuestion(

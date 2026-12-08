@@ -92,11 +92,11 @@ describe('Final UI Refinement: Minimal Descriptive Answer UX, Length Caps & Offi
 
   it('defines exact suggestedWords and maxCharacters on BBA-D41 through BBA-D45 and enforces server & historical rules', async () => {
     const expectedLimits: Record<string, { marks: number; suggestedWords: string; maxCharacters: number }> = {
-      'BBA-D41': { marks: 5, suggestedWords: '80–120', maxCharacters: 1200 },
-      'BBA-D42': { marks: 5, suggestedWords: '80–120', maxCharacters: 1200 },
-      'BBA-D43': { marks: 5, suggestedWords: '100–150', maxCharacters: 1500 },
-      'BBA-D44': { marks: 5, suggestedWords: '80–120', maxCharacters: 1200 },
-      'BBA-D45': { marks: 10, suggestedWords: '150–220', maxCharacters: 2200 },
+      'BBA-D41': { marks: 6, suggestedWords: '80–120', maxCharacters: 1200 },
+      'BBA-D42': { marks: 6, suggestedWords: '80–120', maxCharacters: 1200 },
+      'BBA-D43': { marks: 6, suggestedWords: '100–150', maxCharacters: 1500 },
+      'BBA-D44': { marks: 6, suggestedWords: '80–120', maxCharacters: 1200 },
+      'BBA-D45': { marks: 6, suggestedWords: '150–220', maxCharacters: 2200 },
     };
 
     for (const [qId, spec] of Object.entries(expectedLimits)) {

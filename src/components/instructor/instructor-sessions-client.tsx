@@ -23,6 +23,7 @@ import {
   ExternalLink,
   UserCheck,
   ShieldAlert,
+  Activity,
 } from 'lucide-react';
 
 interface AvailableExamSummary {
@@ -701,7 +702,15 @@ export function InstructorSessionsClient({
                             <Lock className="w-3.5 h-3.5" /> Close Session
                           </Button>
                         )}
-                        <Link href={`/instructor/sessions/${session.id}`} className="ml-auto">
+                        <Link
+                          href={`/instructor/exams/${session.examId}/monitor?sessionId=${encodeURIComponent(session.id)}`}
+                          className="ml-auto"
+                        >
+                          <Button variant="outline" size="sm" className="gap-1 text-xs text-[#005075]">
+                            <Activity className="w-3 h-3" /> Live Monitor
+                          </Button>
+                        </Link>
+                        <Link href={`/instructor/sessions/${session.id}`}>
                           <Button variant="secondary" size="sm" className="gap-1 text-xs">
                             View Candidates <ExternalLink className="w-3 h-3" />
                           </Button>

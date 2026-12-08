@@ -6,6 +6,8 @@ import {
 } from '@/utils/supabase/admin';
 import { LocalFileExamAdapter } from './adapters/local-file-adapter';
 import { SupabasePostgresAdapter } from './adapters/supabase-postgres-adapter';
+import { BBA_EXAM_ID } from '@/data/bba-exam-blueprint';
+import { computeMonitorOverview } from './repository-helpers';
 import {
   ExamRepositoryError,
   type CreateExamInput,
@@ -142,7 +144,7 @@ export async function createAndStartDemoSession(options: {
   const published = exams.filter((e) => e.status === 'published');
   const chosenExam =
     (options.examId ? published.find((e) => e.id === options.examId) : undefined) ||
-    published.find((e) => e.id === 'exam-bba-ai-digital-skills') ||
+    published.find((e) => e.id === BBA_EXAM_ID) ||
     published[0];
 
   if (!chosenExam) {
@@ -251,8 +253,44 @@ export const ExamRepository: ExamRepositoryAdapter = {
     filter.submissionId && isDemoSubmissionId(filter.submissionId)
       ? getDemoExamRepositoryAdapter().listSessionEvents(filter)
       : getExamRepositoryAdapter().listSessionEvents(filter),
-  getExamMonitorData: (examId, nowMs) =>
-    getExamRepositoryAdapter().getExamMonitorData(examId, nowMs),
+  getExamMonitorData: async (examId, nowMs, options) => {
+    if (options?.sessionId && isDemoSessionId(options.sessionId)) {
+      return getDemoExamRepositoryAdapter().getExamMonitorData(examId, nowMs, options);
+    }
+
+    const primary = await getExamRepositoryAdapter().getExamMonitorData(examId, nowMs, options);
+    if (options?.sessionId) {
+      return primary;
+    }
+
+    const demo = getDemoAdapterIfActive();
+    if (!demo) return primary;
+
+    try {
+      const demoData = await demo.getExamMonitorData(examId, nowMs);
+      if (demoData.sessions.length === 0 && (!demoData.examSessions || demoData.examSessions.length === 0)) {
+        return primary;
+      }
+
+      const mergedSessions = [...demoData.sessions, ...primary.sessions].sort(
+        (a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()
+      );
+      const mergedEvents = [...demoData.recentEvents, ...primary.recentEvents]
+        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+        .slice(0, 50);
+      const mergedBatches = [...(demoData.examSessions || []), ...(primary.examSessions || [])];
+
+      return {
+        ...primary,
+        overview: computeMonitorOverview(mergedSessions),
+        sessions: mergedSessions,
+        recentEvents: mergedEvents,
+        examSessions: mergedBatches,
+      };
+    } catch {
+      return primary;
+    }
+  },
   getExamSettingsSummary: (examId, nowMs) =>
     getExamRepositoryAdapter().getExamSettingsSummary(examId, nowMs),
 

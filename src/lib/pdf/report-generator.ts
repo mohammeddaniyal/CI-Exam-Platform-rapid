@@ -337,7 +337,7 @@ export function generateStudentReportPDF(
 
   const issuedDateStr = formatReportDate(options?.issuedDate);
   const examDateStr = formatReportDate(options?.examDate || options?.issuedDate);
-  const passingThreshold = exam.passingPercentage || 60;
+  const passingThreshold = exam.passingPercentage ?? 60;
   const passingMarks = Math.ceil((report.totalMarks * passingThreshold) / 100);
 
   const objectiveQuestions = report.questionResults.filter(

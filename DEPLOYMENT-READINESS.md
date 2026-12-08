@@ -2,7 +2,8 @@
 
 - **Branch:** `feature/temporary-bba-c-bca-exams`
 - **Base Commit:** `8e240b145fcbd379581717db5b07fb25611f8346` (`fix(security): prevent practical criteria self-grading and enforce publish gate (SEC-01)`)
-- **Target Remote:** `https://github.com/mohammeddaniyal/CI-Exam-Platform.git`
+- **Target Remote (Original Repo Staging Branch):** `https://github.com/mohammeddaniyal/CI-Exam-Platform.git` (`feature/temporary-bba-c-bca-exams`)
+- **Rapid Deployment Remote:** `https://github.com/mohammeddaniyal/CI-Exam-Platform-rapid.git` (`main` pushed from `feature/temporary-bba-c-bca-exams`)
 - **Verdict:** **READY AFTER MANUAL CONFIGURATION** (Requires creating the dedicated staging Supabase project, applying the 10 SQL migrations, configuring Vercel environment variables including personal instructor keys, and verifying Git staging choices before pushing.)
 
 ---
@@ -42,4 +43,5 @@
    - Logging in with only `INSTRUCTOR_ACCESS_KEY` grants shared-key access (`authMode: 'shared_key'`), which suffices for viewing exams/submissions and grading, but **blocks** creating/starting/closing sessions, verifying students, or authorizing cross-device recovery (`403` from `requireInstructorIdentityApi`).
    - You **must** configure strong (`>= 12` non-placeholder characters) values for `INSTRUCTOR_KEY_DANIYAL` and/or `INSTRUCTOR_KEY_SACHIN` in Vercel staging environment variables.
 2. **ESLint Note:** `package.json` defines `typecheck` (`tsc --noEmit`), `test` (`vitest run`), and `build` (`next build`). Standalone `eslint` is not installed as a dependency; TypeScript strict checking (`strict: true`) enforces static safety across the codebase.
-3. **Database Migrations Before First Staging Traffic:** All 10 SQL migrations in `supabase/migrations/` must be applied sequentially to the fresh staging Supabase database (followed by `npm run db:sync:supabase` or automatic first-hit seeding via `ensureCatalogSeeded()`).
+3. **Database Migrations & 100-Mark Catalog Sync Before First Staging Traffic:** All 10 SQL migrations in `supabase/migrations/` must be applied sequentially to the fresh staging Supabase database, followed by `npm run db:sync:supabase` (or automatic first-hit seeding via `ensureCatalogSeeded()`) so `exam-bba-ai-digital-skills-v2` and questions reflect the updated **100-mark** breakdown (70 MCQ + 30 descriptive @ 6×5, 40 passing marks). Historical 90-mark submissions (`total_marks = 90`, `status != 'in_progress'`) preserve their 90-mark evaluation rules cleanly.
+4. **Live Monitor Polling Behavior:** Instructor Live Monitoring uses explicit 10-second visibility-aware polling plus 1-second local countdown ticks (no WebSocket server required). Ensure `/instructor/monitor` and `/instructor/exams/[id]/monitor?sessionId=...` load cleanly after instructor sign-in.

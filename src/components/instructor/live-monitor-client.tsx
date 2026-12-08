@@ -11,6 +11,7 @@ import type {
   SessionEvent,
   SessionStatus,
 } from '@/types/exam';
+import type { MonitorBatchSessionSummary } from '@/lib/data/repository-types';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -53,12 +54,50 @@ export interface MonitorSessionRow
     | 'instructorNotes'
   > {
   sessionId: string;
+  examSessionId?: string;
+  enrollmentNumber?: string;
   sessionStatus: SessionStatus;
   connectionStatus: ConnectionStatus;
   remainingSeconds: number;
   effectiveDeadlineAt: string;
   originalDeadlineAt: string;
   answeredCount: number;
+}
+
+function formatEvaluationStatusBadge(
+  status: ExamSubmission['evaluationStatus']
+): { label: string; className: string } {
+  switch (status) {
+    case 'published':
+      return {
+        label: 'Published',
+        className: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      };
+    case 'ready_to_publish':
+      return {
+        label: 'Ready to Publish',
+        className: 'bg-sky-50 text-sky-700 border-sky-200',
+      };
+    case 'needs_manual_review':
+    case 'pending_review':
+    case 'under_review':
+      return {
+        label: 'Needs Review',
+        className: 'bg-amber-50 text-amber-800 border-amber-200',
+      };
+    case 'auto_graded':
+    case 'finalized':
+      return {
+        label: 'Evaluated',
+        className: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      };
+    case 'in_progress':
+    default:
+      return {
+        label: 'In Progress',
+        className: 'bg-slate-50 text-slate-700 border-slate-200',
+      };
+  }
 }
 
 export interface MonitorOverview {
@@ -93,6 +132,8 @@ export interface MonitorPayload {
   overview: MonitorOverview;
   sessions: MonitorSessionRow[];
   recentEvents: SessionEvent[];
+  examSessions?: MonitorBatchSessionSummary[];
+  selectedSession?: MonitorBatchSessionSummary | null;
 }
 
 function describeEvent(ev: SessionEvent): string {
@@ -154,15 +195,18 @@ export function LiveMonitorClient({
   initialData,
   initialFetchedAtMs,
   initialError = null,
+  initialSessionId = '',
 }: {
   examId: string;
   initialData: MonitorPayload | null;
   initialFetchedAtMs: number;
   initialError?: string | null;
+  initialSessionId?: string;
 }) {
   const router = useRouter();
 
   const [data, setData] = useState<MonitorPayload | null>(initialData);
+  const [selectedSessionId, setSelectedSessionId] = useState<string>(initialSessionId);
   const [fetchedAtMs, setFetchedAtMs] = useState<number>(initialFetchedAtMs);
   const [nowMs, setNowMs] = useState<number>(initialFetchedAtMs);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -177,40 +221,67 @@ export function LiveMonitorClient({
   const [isActing, setIsActing] = useState(false);
   const inFlightRefreshRef = React.useRef<Promise<void> | null>(null);
 
-  const loadMonitor = useCallback((manual = false) => {
-    if (inFlightRefreshRef.current && !manual) {
-      return inFlightRefreshRef.current;
-    }
-
-    if (manual) setIsRefreshing(true);
-
-    const requestPromise = (async () => {
-      try {
-        const res = await fetch(`/api/exams/${examId}/monitor`, { cache: 'no-store' });
-        if (res.status === 401) {
-          router.push(`/instructor/login?next=${encodeURIComponent(`/instructor/exams/${examId}/monitor`)}`);
-          return;
-        }
-        const payload = await res.json();
-        if (!res.ok) {
-          throw new Error(payload.error || 'Failed to load live monitor.');
-        }
-        const ts = Date.now();
-        setData(payload);
-        setFetchedAtMs(ts);
-        setNowMs(ts);
-        setErrorMessage(null);
-      } catch (err: unknown) {
-        setErrorMessage(err instanceof Error ? err.message : 'Unable to refresh live monitor.');
-      } finally {
-        setIsRefreshing(false);
-        inFlightRefreshRef.current = null;
+  const loadMonitorForSession = useCallback(
+    (targetSessionId: string, manual = false) => {
+      if (inFlightRefreshRef.current && !manual) {
+        return inFlightRefreshRef.current;
       }
-    })();
 
-    inFlightRefreshRef.current = requestPromise;
-    return requestPromise;
-  }, [examId, router]);
+      if (manual) setIsRefreshing(true);
+
+      const query = targetSessionId
+        ? `?sessionId=${encodeURIComponent(targetSessionId)}`
+        : '';
+
+      const requestPromise = (async () => {
+        try {
+          const res = await fetch(`/api/exams/${examId}/monitor${query}`, {
+            cache: 'no-store',
+          });
+          if (res.status === 401) {
+            router.push(
+              `/instructor/login?next=${encodeURIComponent(`/instructor/exams/${examId}/monitor${query}`)}`
+            );
+            return;
+          }
+          const payload = await res.json();
+          if (!res.ok) {
+            throw new Error(payload.error || 'Failed to load live monitor.');
+          }
+          const ts = Date.now();
+          setData(payload);
+          setFetchedAtMs(ts);
+          setNowMs(ts);
+          setErrorMessage(null);
+        } catch (err: unknown) {
+          setErrorMessage(
+            err instanceof Error ? err.message : 'Unable to refresh live monitor.'
+          );
+        } finally {
+          setIsRefreshing(false);
+          inFlightRefreshRef.current = null;
+        }
+      })();
+
+      inFlightRefreshRef.current = requestPromise;
+      return requestPromise;
+    },
+    [examId, router]
+  );
+
+  const loadMonitor = useCallback(
+    (manual = false) => loadMonitorForSession(selectedSessionId, manual),
+    [loadMonitorForSession, selectedSessionId]
+  );
+
+  const handleBatchSessionChange = (nextSessionId: string) => {
+    setSelectedSessionId(nextSessionId);
+    const nextUrl = nextSessionId
+      ? `/instructor/exams/${examId}/monitor?sessionId=${encodeURIComponent(nextSessionId)}`
+      : `/instructor/exams/${examId}/monitor`;
+    router.replace(nextUrl);
+    void loadMonitorForSession(nextSessionId, true);
+  };
 
   useEffect(() => {
     if (!autoRefresh) return;
@@ -263,7 +334,9 @@ export function LiveMonitorClient({
         !q ||
         s.studentName.toLowerCase().includes(q) ||
         s.studentReference.toLowerCase().includes(q) ||
-        s.sessionId.toLowerCase().includes(q);
+        s.sessionId.toLowerCase().includes(q) ||
+        (s.enrollmentNumber ?? '').toLowerCase().includes(q) ||
+        (s.studentId ?? '').toLowerCase().includes(q);
       if (!matchesQuery) return false;
       if (statusFilter === 'all') return true;
       if (statusFilter === 'violations') return (s.violationCount ?? 0) > 0;
@@ -293,11 +366,22 @@ export function LiveMonitorClient({
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-gray-200">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <Link href="/instructor/exams">
+            <Link href="/instructor/monitor">
               <Button variant="ghost" size="sm" className="gap-1.5 text-xs px-2 h-7 text-gray-600">
-                <ArrowLeft className="w-3.5 h-3.5" /> Examinations
+                <ArrowLeft className="w-3.5 h-3.5" /> Monitor Hub
               </Button>
             </Link>
+            {data.selectedSession && (
+              <>
+                <span className="text-xs text-gray-300">/</span>
+                <Link
+                  href={`/instructor/sessions/${data.selectedSession.id}`}
+                  className="text-xs font-medium text-[#005075] hover:underline"
+                >
+                  {data.selectedSession.title || data.selectedSession.id}
+                </Link>
+              </>
+            )}
             <span className="text-xs text-gray-300">/</span>
             <span className="text-xs font-medium text-gray-500">Live Session Monitor</span>
           </div>
@@ -325,7 +409,7 @@ export function LiveMonitorClient({
             className="gap-1.5 text-xs"
           >
             <Activity className={`w-3.5 h-3.5 ${autoRefresh ? 'text-emerald-600 animate-pulse' : 'text-gray-400'}`} />
-            {autoRefresh ? 'Auto-Refresh: On (10s)' : 'Auto-Refresh: Off'}
+            {autoRefresh ? 'Auto-Refresh: On (10s polling)' : 'Auto-Refresh: Off'}
           </Button>
           <Button
             variant="outline"
@@ -504,6 +588,35 @@ export function LiveMonitorClient({
       </Card>
 
       <div className="space-y-3">
+        {data.selectedSession && (
+          <div className="rounded-xl border border-[#005075]/20 bg-[#005075]/[0.04] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="text-xs text-gray-700 space-y-0.5">
+              <div className="font-semibold text-[#005075] flex flex-wrap items-center gap-2">
+                <span>Batch Session: {data.selectedSession.title || data.selectedSession.id}</span>
+                <span className="font-mono bg-white border border-[#005075]/20 px-1.5 py-0.5 rounded text-[11px]">
+                  {data.selectedSession.id}
+                </span>
+                <Badge variant={data.selectedSession.status === 'active' ? 'success' : data.selectedSession.status === 'closed' ? 'error' : 'warning'}>
+                  {data.selectedSession.status.toUpperCase()}
+                </Badge>
+                {data.selectedSession.isDemo && <Badge variant="warning">DEMO SESSION</Badge>}
+              </div>
+              <div className="text-gray-600">
+                Instructor:{' '}
+                <span className="font-medium text-gray-900">
+                  {data.selectedSession.instructorName || data.selectedSession.instructorId}
+                </span>{' '}
+                &bull; {data.selectedSession.durationMinutes}m
+              </div>
+            </div>
+            <Link href={`/instructor/sessions/${data.selectedSession.id}`}>
+              <Button variant="outline" size="sm" className="text-xs h-8">
+                Open Session Roster
+              </Button>
+            </Link>
+          </div>
+        )}
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-sm">
             <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -511,17 +624,34 @@ export function LiveMonitorClient({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter by candidate name or CI reference..."
+              placeholder="Filter by name, enrollment no., or CI reference..."
               className="w-full pl-9 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#005075]/20"
             />
           </div>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label="Filter sessions by status"
-            className="text-xs border border-gray-200 rounded-lg px-3 py-1.5 bg-white text-gray-700"
-          >
+          <div className="flex flex-wrap items-center gap-2">
+            {data.examSessions && data.examSessions.length > 0 && (
+              <select
+                value={selectedSessionId}
+                onChange={(e) => handleBatchSessionChange(e.target.value)}
+                aria-label="Filter by batch exam session"
+                className="text-xs border border-gray-200 rounded-lg px-3 py-1.5 bg-white text-gray-700 max-w-xs"
+              >
+                <option value="">All Batch Sessions ({data.examSessions.length})</option>
+                {data.examSessions.map((bs) => (
+                  <option key={bs.id} value={bs.id}>
+                    {bs.title || bs.id} ({bs.instructorName || bs.instructorId} • {bs.status})
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter sessions by status"
+              className="text-xs border border-gray-200 rounded-lg px-3 py-1.5 bg-white text-gray-700"
+            >
             <option value="all">All Session States ({data.sessions.length})</option>
             <option value="active">Active ({overview.activeCount})</option>
             <option value="disconnected">Disconnected ({overview.disconnectedCount})</option>
@@ -534,6 +664,7 @@ export function LiveMonitorClient({
             <option value="disqualified">Disqualified ({overview.disqualifiedCount})</option>
             <option value="violations">Flagged / Violations ({overview.withViolationsCount})</option>
           </select>
+          </div>
         </div>
 
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
@@ -569,12 +700,17 @@ export function LiveMonitorClient({
                       session.effectiveDeadlineAt !== session.originalDeadlineAt;
                     const violations = session.violationCount ?? 0;
 
+                    const evalBadge = formatEvaluationStatusBadge(session.evaluationStatus);
+
                     return (
                       <tr key={session.id} className="hover:bg-gray-50/75 transition-colors">
                         <td className="py-3 px-4">
                           <div className="font-semibold text-gray-900 text-sm">{session.studentName}</div>
                           <div className="font-mono text-[11px] text-[#005075] font-medium">
                             {session.studentReference}
+                            {session.enrollmentNumber ? (
+                              <span className="text-gray-600 ml-2">• Reg: {session.enrollmentNumber}</span>
+                            ) : null}
                           </div>
                           <div className="text-[10px] font-mono text-gray-400">{session.sessionId}</div>
                         </td>
@@ -582,6 +718,16 @@ export function LiveMonitorClient({
                         <td className="py-3 px-3">
                           <div className="flex flex-col items-start gap-1">
                             <SessionStatusBadge status={session.sessionStatus} />
+                            {session.sessionStatus === 'waiting' && (
+                              <span className="text-[10px] text-amber-700">
+                                Rules checked-in — waiting to begin
+                              </span>
+                            )}
+                            <span
+                              className={`inline-flex items-center text-[10px] font-medium px-1.5 py-0.5 rounded border ${evalBadge.className}`}
+                            >
+                              {evalBadge.label}
+                            </span>
                             {session.flaggedForReview && (
                               <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#FF5800] bg-orange-50 px-1.5 py-0.5 rounded border border-orange-200">
                                 <ShieldAlert className="w-3 h-3" /> Flagged
@@ -633,7 +779,10 @@ export function LiveMonitorClient({
                             </span>
                           </div>
                           <div className="text-[11px] text-gray-400 mt-0.5">
-                            {formatHeartbeatAge(session.lastHeartbeatAt, nowMs)}
+                            Heartbeat: {formatHeartbeatAge(session.lastHeartbeatAt, nowMs)}
+                          </div>
+                          <div className="text-[11px] text-gray-500 mt-0.5">
+                            Last activity: {session.lastActivityAt ? formatHeartbeatAge(session.lastActivityAt, nowMs) : '—'}
                           </div>
                         </td>
 

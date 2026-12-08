@@ -327,7 +327,8 @@ describe('Final BBA Refinement: Section 9 Split, Persistent Shuffling, Student I
       { params: Promise.resolve({ id: s1SubId }) }
     );
     const report = await ExamRepository.getEvaluationReport(s1SubId);
-    expect(report.autoMarksObtained).toBe(60);
+    expect(report.totalMarks).toBe(100);
+    expect(report.autoMarksObtained).toBe(70);
   });
 
   it('Scenario D, E & F: enforces deduplicated student profiles, instructor identity verification, returning-student profile reuse, and authorized cross-device recovery without resetting timer or losing answers', async () => {

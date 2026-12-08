@@ -283,7 +283,11 @@ export default function ExamResultPage({
                   Objective Score: <strong className="text-gray-800">{submission.autoMarksObtained ?? submission.marksObtained} pts</strong>
                 </div>
                 <div>
-                  Practical Score: <strong className="text-gray-800">{submission.manualMarksObtained ?? 0} pts</strong>
+                  {report?.summary?.descriptive &&
+                  (report?.summary?.practical?.totalChallenges ?? 0) === 0
+                    ? 'Descriptive Score:'
+                    : 'Practical Score:'}{' '}
+                  <strong className="text-gray-800">{submission.manualMarksObtained ?? 0} pts</strong>
                 </div>
               </div>
             </div>
@@ -293,7 +297,9 @@ export default function ExamResultPage({
               <div className="text-left bg-white p-4 rounded-xl border border-gray-200 text-xs space-y-3">
                 <div className="font-bold text-gray-900 uppercase tracking-wider text-[11px] flex items-center justify-between">
                   <span>Section Performance Breakdown</span>
-                  <span className="text-gray-400 font-normal">7 Sections</span>
+                  <span className="text-gray-400 font-normal">
+                    {Object.keys(report.sectionBreakdown).length} Sections
+                  </span>
                 </div>
                 <div className="space-y-2.5">
                   {Object.values(report.sectionBreakdown).map((sec: any) => (

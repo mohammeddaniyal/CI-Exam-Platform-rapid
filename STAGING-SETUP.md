@@ -50,8 +50,8 @@ SUPABASE_SERVICE_ROLE_KEY="<staging-service-role-key>" \
 npm run db:sync:supabase
 ```
 
-- Expected output: `Questions synced: 105` and published exam blueprints synced without errors.
-- Note: Even if skipped manually, `SupabasePostgresAdapter.ensureCatalogSeeded()` self-seeds the static catalog on the first server request if any expected questions/exams are missing.
+- Expected output: `Questions synced: 105` and published exam blueprints synced without errors (`exam-bba-ai-digital-skills-v2` at **100 marks**: 40 MCQs = 70 marks, 5 descriptive `BBA-D41`..`BBA-D45` × 6 = 30 marks, 40 passing marks).
+- Note: Even if skipped manually, `SupabasePostgresAdapter.ensureCatalogSeeded()` detects blueprint `total_marks` parity mismatches and self-syncs updated static weights on the first server request without altering completed historical 90-mark submissions.
 
 ---
 
@@ -107,5 +107,6 @@ Optional rate-limit overrides (defaults shown in `.env.example`):
    - Create and start a session for `exam-bba-ai-digital-skills-v2`.
    - Open `/join/[invitationToken]`, enter session access code, full name, and enrollment number.
    - Record Student Reference & Private Access Code, begin exam, test MCQ + Section 9 descriptive autosave, confirm server limit enforcement, and submit.
-   - Grade descriptive items (`BBA-D41`..`BBA-D45`) via `/instructor/submissions/[id]`, finalize grading, and publish result.
-   - Verify score and download both Student Diagnostic Scorecard PDF and Instructor Audit PDF via `/check-result` and instructor view, confirming the embedded `#0A1A2B` wordmark header and signature image render cleanly.
+   - Grade descriptive items (`BBA-D41`..`BBA-D45`, **6 marks each**) via `/instructor/submissions/[id]`, finalize grading, and publish result.
+   - Verify score (**40 / 100** passing threshold) and download both Student Diagnostic Scorecard PDF and Instructor Audit PDF via `/check-result` and instructor view, confirming the embedded `#0A1A2B` wordmark header and signature image render cleanly.
+5. **Live Monitoring & Batch Filtering:** Open `/instructor/monitor` (from navbar), select a batch session from `/instructor/sessions` -> `Live Monitor` (`?sessionId=...`), and confirm joined candidates show `Waiting`/`Active`, enrollment number, progress out of 45, last heartbeat/activity, and submission status updates via 10s polling.
