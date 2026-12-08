@@ -5,10 +5,13 @@ import { isInstructorRequestAuthenticated } from '@/lib/security/instructor-auth
 import { toSafeClientErrorMessage } from '@/lib/security/config-validation';
 import {
   STUDENT_ATTEMPT_COOKIE_NAME,
+  getAttemptCookieName,
   getAttemptCookieOptions,
   isStudentAttemptAuthorized,
   omitServerSubmissionSecrets,
+  parseAttemptCookieValue,
 } from '@/lib/security/student-attempt-auth';
+import { extractCookieValue } from '@/lib/security/tokens';
 import { isSubmissionResultAuthorized } from '@/lib/security/result-auth';
 
 function omitNonInstructorSubmissionFields<T extends Partial<ExamSubmission>>(submission: T) {
@@ -154,7 +157,11 @@ export async function GET(
         { status: 403 }
       );
       if (hasAttemptAuth) {
-        res.cookies.set(STUDENT_ATTEMPT_COOKIE_NAME, '', getAttemptCookieOptions(0));
+        res.cookies.set(getAttemptCookieName(submission.id), '', getAttemptCookieOptions(0));
+        const legacyRaw = extractCookieValue(request.headers.get('cookie'), STUDENT_ATTEMPT_COOKIE_NAME);
+        if (parseAttemptCookieValue(legacyRaw)?.submissionId === submission.id) {
+          res.cookies.set(STUDENT_ATTEMPT_COOKIE_NAME, '', getAttemptCookieOptions(0));
+        }
       }
       return res;
     }

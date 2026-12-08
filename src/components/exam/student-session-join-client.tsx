@@ -103,14 +103,16 @@ export function StudentSessionJoinClient({
     setIsJoining(true);
     try {
       let attemptKey = '';
+      const normEnroll = enrollmentNumber.trim().toUpperCase();
+      const attemptKeyStorage = `ci_join_key_${invitationToken}_${normEnroll}`;
       try {
-        attemptKey = sessionStorage.getItem(`ci_join_key_${invitationToken}`) || '';
+        attemptKey = sessionStorage.getItem(attemptKeyStorage) || '';
         if (!attemptKey) {
           attemptKey =
             typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
               ? `att-${crypto.randomUUID()}`
               : `att-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-          sessionStorage.setItem(`ci_join_key_${invitationToken}`, attemptKey);
+          sessionStorage.setItem(attemptKeyStorage, attemptKey);
         }
       } catch {
         attemptKey = `att-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -210,6 +212,11 @@ export function StudentSessionJoinClient({
         }),
       });
       sessionStorage.removeItem(`ci_join_cred_${invitationToken}`);
+      if (credentials.enrollmentNumber) {
+        sessionStorage.removeItem(
+          `ci_join_key_${invitationToken}_${credentials.enrollmentNumber.trim().toUpperCase()}`
+        );
+      }
     } catch {
       // /take retries enter idempotently
     }

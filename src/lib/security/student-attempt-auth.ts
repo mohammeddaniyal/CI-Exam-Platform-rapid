@@ -8,6 +8,12 @@ import {
 } from './tokens';
 
 export const STUDENT_ATTEMPT_COOKIE_NAME = 'ci_attempt_auth';
+const ATTEMPT_COOKIE_VALUE_PREFIX = 'v1';
+
+export function getAttemptCookieName(submissionId: string): string {
+  const safeId = submissionId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `${STUDENT_ATTEMPT_COOKIE_NAME}_${safeId}`;
+}
 
 const DEFAULT_ATTEMPT_COOKIE_MIN_SECONDS = 4 * 60 * 60; // 4 hours
 const DEFAULT_ATTEMPT_COOKIE_MAX_SECONDS = 24 * 60 * 60; // 24 hours
@@ -76,12 +82,71 @@ export function verifyAttemptSecretForSubmission(
   return constantTimeEqualBytes(candidateHashBytes, expectedHashBytes);
 }
 
+export function extractAttemptCookieForSubmission(
+  cookieHeader: string | null | undefined,
+  submissionId: string
+): string | null {
+  const scopedCookie = extractCookieValue(cookieHeader, getAttemptCookieName(submissionId));
+  if (scopedCookie) return scopedCookie;
+  return extractCookieValue(cookieHeader, STUDENT_ATTEMPT_COOKIE_NAME);
+}
+
+export function extractAllAttemptCookies(
+  cookieHeader: string | null | undefined
+): Array<{ name: string; rawValue: string; parsed: ParsedAttemptCookie }> {
+  if (!cookieHeader) return [];
+
+  const results: Array<{ name: string; rawValue: string; parsed: ParsedAttemptCookie }> = [];
+  const seenSubmissionIds = new Set<string>();
+  const pairs = cookieHeader.split(';');
+
+  // Prefer scoped per-submission cookies first, then legacy global fallback
+  const scopedPairs: Array<{ name: string; rawValue: string }> = [];
+  const legacyPairs: Array<{ name: string; rawValue: string }> = [];
+
+  for (const rawPair of pairs) {
+    const idx = rawPair.indexOf('=');
+    if (idx === -1) continue;
+    const name = rawPair.slice(0, idx).trim();
+    if (name !== STUDENT_ATTEMPT_COOKIE_NAME && !name.startsWith(`${STUDENT_ATTEMPT_COOKIE_NAME}_`)) {
+      continue;
+    }
+    const rawVal = rawPair.slice(idx + 1).trim();
+    let decoded = rawVal;
+    try {
+      decoded = decodeURIComponent(rawVal);
+    } catch {
+      decoded = rawVal;
+    }
+    if (name === STUDENT_ATTEMPT_COOKIE_NAME) {
+      legacyPairs.push({ name, rawValue: decoded });
+    } else {
+      scopedPairs.push({ name, rawValue: decoded });
+    }
+  }
+
+  for (const entry of [...scopedPairs, ...legacyPairs]) {
+    const parsed = parseAttemptCookieValue(entry.rawValue);
+    if (!parsed || seenSubmissionIds.has(parsed.submissionId)) continue;
+    seenSubmissionIds.add(parsed.submissionId);
+    results.push({ name: entry.name, rawValue: entry.rawValue, parsed });
+  }
+
+  return results;
+}
+
 export function isStudentAttemptAuthorized(
   request: Request,
   submission: Pick<ExamSubmission, 'id' | 'attemptSecretHash'> | null | undefined
 ): boolean {
-  const cookieVal = extractCookieValue(request.headers.get('cookie'), STUDENT_ATTEMPT_COOKIE_NAME);
-  return verifyAttemptSecretForSubmission(cookieVal, submission);
+  if (!submission) return false;
+  const cookieHeader = request.headers.get('cookie');
+  const scopedCookie = extractCookieValue(cookieHeader, getAttemptCookieName(submission.id));
+  if (scopedCookie && verifyAttemptSecretForSubmission(scopedCookie, submission)) {
+    return true;
+  }
+  const legacyCookie = extractCookieValue(cookieHeader, STUDENT_ATTEMPT_COOKIE_NAME);
+  return verifyAttemptSecretForSubmission(legacyCookie, submission);
 }
 
 export function computeAttemptCookieMaxAgeSeconds(durationMinutes = 60): number {
@@ -91,6 +156,20 @@ export function computeAttemptCookieMaxAgeSeconds(durationMinutes = 60): number 
 
 export function getAttemptCookieOptions(maxAgeSeconds = DEFAULT_ATTEMPT_COOKIE_MIN_SECONDS) {
   return buildHttpOnlyCookieOptions(maxAgeSeconds, '/');
+}
+
+export function setAttemptAuthCookies(
+  cookiesStore: { set: (name: string, value: string, options: ReturnType<typeof getAttemptCookieOptions>) => void },
+  submissionId: string,
+  attemptSecret: string,
+  maxAgeSeconds = DEFAULT_ATTEMPT_COOKIE_MIN_SECONDS
+): void {
+  const value = createAttemptCookieValue(submissionId, attemptSecret);
+  const options = getAttemptCookieOptions(maxAgeSeconds);
+  // Legacy cookie first for single-cookie test/caller compatibility
+  cookiesStore.set(STUDENT_ATTEMPT_COOKIE_NAME, value, options);
+  // Per-submission HttpOnly cookie isolates simultaneous tabs/students in the same browser
+  cookiesStore.set(getAttemptCookieName(submissionId), value, options);
 }
 
 /**

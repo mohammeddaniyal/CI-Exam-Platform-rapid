@@ -2792,10 +2792,13 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
         normalizeEnrollmentNumber(existing.enrollmentNumber) === normEnrollment
       ) {
         const curStatus = resolveStoredSessionStatus(existing);
+        const isAuthorizedSubmission =
+          input.authorizedAttemptSubmissionId === existing.id ||
+          Boolean(input.authorizedAttemptSubmissionIds?.includes(existing.id));
         const canResumeSameHolder =
           existing.status === 'in_progress' &&
           !isTerminalSessionStatus(curStatus) &&
-          input.authorizedAttemptSubmissionId === existing.id;
+          isAuthorizedSubmission;
 
         if (canResumeSameHolder) {
           if (!existing.studentProfileId) {

@@ -1,10 +1,9 @@
 import { NextResponse } from 'next/server';
 import { ExamRepository } from '@/lib/data/exam-repository';
 import { isInstructorRequestAuthenticated, requireInstructorApi } from '@/lib/security/instructor-auth';
-import { extractCookieValue } from '@/lib/security/tokens';
 import {
-  STUDENT_ATTEMPT_COOKIE_NAME,
-  parseAttemptCookieValue,
+  extractAllAttemptCookies,
+  isStudentAttemptAuthorized,
   verifyAttemptSecretForSubmission,
 } from '@/lib/security/student-attempt-auth';
 
@@ -22,19 +21,23 @@ export async function GET(
     const enforceAuth =
       !process.env.VITEST || request.headers.get('x-enforce-attempt-auth') === '1';
 
-    const rawCookie = extractCookieValue(
-      request.headers.get('cookie'),
-      STUDENT_ATTEMPT_COOKIE_NAME
-    );
-    const parsedCookie = parseAttemptCookieValue(rawCookie);
-    let activeAttemptSubmission =
-      parsedCookie ? await ExamRepository.getSubmission(parsedCookie.submissionId) : undefined;
-    if (
-      activeAttemptSubmission &&
-      (activeAttemptSubmission.examId !== id ||
-        !verifyAttemptSecretForSubmission(rawCookie, activeAttemptSubmission))
-    ) {
-      activeAttemptSubmission = undefined;
+    const requestedSubmissionId = searchParams.get('sub')?.trim() || undefined;
+    let activeAttemptSubmission = undefined;
+
+    if (requestedSubmissionId) {
+      const targetSub = await ExamRepository.getSubmission(requestedSubmissionId);
+      if (targetSub && targetSub.examId === id && isStudentAttemptAuthorized(request, targetSub)) {
+        activeAttemptSubmission = targetSub;
+      }
+    } else {
+      const rawCookieHeader = request.headers.get('cookie');
+      for (const candidate of extractAllAttemptCookies(rawCookieHeader)) {
+        const sub = await ExamRepository.getSubmission(candidate.parsed.submissionId);
+        if (sub && sub.examId === id && verifyAttemptSecretForSubmission(candidate.rawValue, sub)) {
+          activeAttemptSubmission = sub;
+          break;
+        }
+      }
     }
 
     if (enforceAuth) {

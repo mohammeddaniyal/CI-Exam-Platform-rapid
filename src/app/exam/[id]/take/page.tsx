@@ -260,7 +260,7 @@ export default function TakeExamPage({
     async function init() {
       try {
         const [examRes, subRes] = await Promise.all([
-          fetch(`/api/exams/${id}`, { signal: controller.signal }),
+          fetch(`/api/exams/${id}?sub=${encodeURIComponent(submissionId ?? '')}`, { signal: controller.signal }),
           fetch(`/api/submissions/${submissionId}?tabId=${encodeURIComponent(tabIdRef.current)}`, {
             signal: controller.signal,
             headers: {

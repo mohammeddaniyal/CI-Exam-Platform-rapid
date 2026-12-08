@@ -14,10 +14,10 @@ import { toSafeClientErrorMessage } from '@/lib/security/config-validation';
 import {
   STUDENT_ATTEMPT_COOKIE_NAME,
   computeAttemptCookieMaxAgeSeconds,
-  createAttemptCookieValue,
+  extractAllAttemptCookies,
   getAttemptCookieOptions,
   omitServerSubmissionSecrets,
-  parseAttemptCookieValue,
+  setAttemptAuthCookies,
   verifyAttemptSecretForSubmission,
 } from '@/lib/security/student-attempt-auth';
 
@@ -67,14 +67,12 @@ export async function POST(request: Request) {
       );
     }
 
-    let authorizedAttemptSubmissionId: string | undefined;
-    const rawCookie = request.headers.get('cookie') || '';
-    const match = rawCookie.match(new RegExp(`(?:^|;\\s*)${STUDENT_ATTEMPT_COOKIE_NAME}=([^;]+)`));
-    const parsedCookie = match ? parseAttemptCookieValue(decodeURIComponent(match[1])) : null;
-    if (parsedCookie) {
-      const existingSub = await ExamRepository.getSubmission(parsedCookie.submissionId);
-      if (existingSub && verifyAttemptSecretForSubmission(decodeURIComponent(match![1]), existingSub)) {
-        authorizedAttemptSubmissionId = existingSub.id;
+    const authorizedAttemptSubmissionIds: string[] = [];
+    const rawCookieHeader = request.headers.get('cookie') || '';
+    for (const candidate of extractAllAttemptCookies(rawCookieHeader)) {
+      const existingSub = await ExamRepository.getSubmission(candidate.parsed.submissionId);
+      if (existingSub && verifyAttemptSecretForSubmission(candidate.rawValue, existingSub)) {
+        authorizedAttemptSubmissionIds.push(existingSub.id);
       }
     }
 
@@ -84,7 +82,8 @@ export async function POST(request: Request) {
         fullName,
         enrollmentNumber,
         clientAttemptKey,
-        authorizedAttemptSubmissionId,
+        authorizedAttemptSubmissionId: authorizedAttemptSubmissionIds[0],
+        authorizedAttemptSubmissionIds,
       });
 
       await clearSessionJoinRateLimit(clientIp, tokenKey, isDemoToken);
@@ -104,11 +103,7 @@ export async function POST(request: Request) {
 
       if (result.attemptSecret) {
         const maxAge = computeAttemptCookieMaxAgeSeconds(result.session.durationMinutes);
-        response.cookies.set(
-          STUDENT_ATTEMPT_COOKIE_NAME,
-          createAttemptCookieValue(result.submission.id, result.attemptSecret),
-          getAttemptCookieOptions(maxAge)
-        );
+        setAttemptAuthCookies(response.cookies, result.submission.id, result.attemptSecret, maxAge);
       }
 
       return response;

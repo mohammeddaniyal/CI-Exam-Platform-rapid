@@ -3165,6 +3165,20 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     const qLookup = await this.resolveQuestionLookupForIds(getAllQuestionIds(exam));
     const { questionOrder, optionOrder } = buildAttemptShuffleOrders(exam, qLookup);
 
+    let resolvedAuthorizedSubmissionId = input.authorizedAttemptSubmissionId ?? null;
+    if (input.authorizedAttemptSubmissionIds && input.authorizedAttemptSubmissionIds.length > 0) {
+      const normEnroll = normalizeEnrollmentNumber(input.enrollmentNumber);
+      const { data: matchingAuthorized } = await this.client
+        .from('examination_submissions')
+        .select('id, enrollment_number')
+        .eq('exam_session_id', session.id)
+        .in('id', input.authorizedAttemptSubmissionIds);
+      const matched = ((matchingAuthorized || []) as Array<{ id: string; enrollment_number?: string | null }>).find(
+        (row) => row.enrollment_number && normalizeEnrollmentNumber(row.enrollment_number) === normEnroll
+      );
+      resolvedAuthorizedSubmissionId = matched ? matched.id : null;
+    }
+
     const now = new Date();
     const nowIso = now.toISOString();
     const initialAccessCode = generatePrivateAccessCode();
@@ -3187,7 +3201,7 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
         p_student_name: fullName,
         p_enrollment_number: input.enrollmentNumber.trim(),
         p_client_attempt_key: input.clientAttemptKey?.trim() || null,
-        p_authorized_attempt_submission_id: input.authorizedAttemptSubmissionId ?? null,
+        p_authorized_attempt_submission_id: resolvedAuthorizedSubmissionId,
         p_access_code_hash: accessCodeHash,
         p_access_code_salt: accessCodeSalt,
         p_attempt_secret_hash: initialAttempt.attemptSecretHash,

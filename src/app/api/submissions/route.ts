@@ -4,12 +4,10 @@ import { requireInstructorApi } from '@/lib/security/instructor-auth';
 import { extractCookieValue } from '@/lib/security/tokens';
 import { toSafeClientErrorMessage } from '@/lib/security/config-validation';
 import {
-  STUDENT_ATTEMPT_COOKIE_NAME,
   computeAttemptCookieMaxAgeSeconds,
-  createAttemptCookieValue,
-  getAttemptCookieOptions,
+  extractAllAttemptCookies,
   omitServerSubmissionSecrets,
-  parseAttemptCookieValue,
+  setAttemptAuthCookies,
   verifyAttemptSecretForSubmission,
 } from '@/lib/security/student-attempt-auth';
 
@@ -75,15 +73,16 @@ export async function POST(request: Request) {
 
     // Check if the caller already holds a valid attempt cookie for an existing retry
     let authorizedAttemptSubmissionId: string | undefined;
-    const rawCookie = extractCookieValue(
-      request.headers.get('cookie'),
-      STUDENT_ATTEMPT_COOKIE_NAME
-    );
-    const parsedCookie = parseAttemptCookieValue(rawCookie);
-    if (parsedCookie) {
-      const existingSub = await ExamRepository.getSubmission(parsedCookie.submissionId);
-      if (existingSub && verifyAttemptSecretForSubmission(rawCookie, existingSub)) {
+    const rawCookieHeader = request.headers.get('cookie');
+    for (const candidate of extractAllAttemptCookies(rawCookieHeader)) {
+      const existingSub = await ExamRepository.getSubmission(candidate.parsed.submissionId);
+      if (
+        existingSub &&
+        existingSub.examId === examId &&
+        verifyAttemptSecretForSubmission(candidate.rawValue, existingSub)
+      ) {
         authorizedAttemptSubmissionId = existingSub.id;
+        break;
       }
     }
 
@@ -111,11 +110,7 @@ export async function POST(request: Request) {
     if (result.attemptSecret) {
       const exam = await ExamRepository.getExam(examId);
       const maxAge = computeAttemptCookieMaxAgeSeconds(exam?.durationMinutes);
-      response.cookies.set(
-        STUDENT_ATTEMPT_COOKIE_NAME,
-        createAttemptCookieValue(result.id, result.attemptSecret),
-        getAttemptCookieOptions(maxAge)
-      );
+      setAttemptAuthCookies(response.cookies, result.id, result.attemptSecret, maxAge);
     }
 
     return response;

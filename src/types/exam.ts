@@ -516,6 +516,7 @@ export interface SessionJoinInput {
   accessCode: string;
   clientAttemptKey?: string;
   authorizedAttemptSubmissionId?: string;
+  authorizedAttemptSubmissionIds?: string[];
 }
 
 export interface SessionJoinResult {
