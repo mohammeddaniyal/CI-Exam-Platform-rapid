@@ -8,6 +8,7 @@ interface CodeReviewViewerProps {
   html?: string;
   css?: string;
   js?: string;
+  language?: 'html-css' | 'c';
   className?: string;
 }
 
@@ -107,23 +108,43 @@ export function CodeReviewViewer({
   html = '',
   css = '',
   js = '',
+  language = 'html-css',
   className = '',
 }: CodeReviewViewerProps) {
+  const isCMode = language === 'c';
   const [activeTab, setActiveTab] = useState<'html' | 'css' | 'js'>('html');
   const [isPrettified, setIsPrettified] = useState(false);
   const [copied, setCopied] = useState(false);
   const [wrapLines, setWrapLines] = useState(true);
 
-  const activeRawCode = activeTab === 'html' ? html : activeTab === 'css' ? css : js;
-  const activeFileName = activeTab === 'html' ? 'index.html' : activeTab === 'css' ? 'style.css' : 'script.js';
-  const activeLang = activeTab === 'html' ? 'html' : activeTab === 'css' ? 'css' : 'javascript';
+  const activeRawCode = isCMode
+    ? html
+    : activeTab === 'html'
+    ? html
+    : activeTab === 'css'
+    ? css
+    : js;
+  const activeFileName = isCMode
+    ? 'main.c'
+    : activeTab === 'html'
+    ? 'index.html'
+    : activeTab === 'css'
+    ? 'style.css'
+    : 'script.js';
+  const activeLang = isCMode
+    ? 'c'
+    : activeTab === 'html'
+    ? 'html'
+    : activeTab === 'css'
+    ? 'css'
+    : 'javascript';
 
   const displayCode = useMemo(() => {
-    if (!isPrettified) return activeRawCode;
+    if (isCMode || !isPrettified) return activeRawCode;
     if (activeTab === 'html') return beautifyHtml(activeRawCode);
     if (activeTab === 'css') return beautifyCss(activeRawCode);
     return activeRawCode;
-  }, [activeRawCode, isPrettified, activeTab]);
+  }, [activeRawCode, isCMode, isPrettified, activeTab]);
 
   const lines = useMemo(() => {
     return (displayCode || '').split('\n');
@@ -147,70 +168,82 @@ export function CodeReviewViewer({
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#05192F] border-b border-slate-700/80 text-xs text-slate-300">
         {/* File Tabs */}
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab('html')}
-            className={`px-3 py-1 rounded-md text-xs font-mono font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'html'
-                ? 'bg-[#FF5800] text-white shadow-xs'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
-            }`}
-          >
-            <FileCode className="w-3.5 h-3.5" />
-            <span>index.html</span>
-            {html && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 ml-0.5" />}
-          </button>
+          {isCMode ? (
+            <div className="px-3 py-1 rounded-md text-xs font-mono font-semibold bg-[#FF5800] text-white shadow-xs flex items-center gap-1.5">
+              <FileCode className="w-3.5 h-3.5" />
+              <span>main.c</span>
+              {html && <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 ml-0.5" />}
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab('html')}
+                className={`px-3 py-1 rounded-md text-xs font-mono font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'html'
+                    ? 'bg-[#FF5800] text-white shadow-xs'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                <FileCode className="w-3.5 h-3.5" />
+                <span>index.html</span>
+                {html && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 ml-0.5" />}
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('css')}
-            className={`px-3 py-1 rounded-md text-xs font-mono font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'css'
-                ? 'bg-[#FF5800] text-white shadow-xs'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
-            }`}
-          >
-            <Code2 className="w-3.5 h-3.5" />
-            <span>style.css</span>
-            {css && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 ml-0.5" />}
-          </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('css')}
+                className={`px-3 py-1 rounded-md text-xs font-mono font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'css'
+                    ? 'bg-[#FF5800] text-white shadow-xs'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                <Code2 className="w-3.5 h-3.5" />
+                <span>style.css</span>
+                {css && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 ml-0.5" />}
+              </button>
 
-          {js && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('js')}
-              className={`px-3 py-1 rounded-md text-xs font-mono font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
-                activeTab === 'js'
-                  ? 'bg-[#FF5800] text-white shadow-xs'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
-              }`}
-            >
-              <span>script.js</span>
-            </button>
+              {js && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('js')}
+                  className={`px-3 py-1 rounded-md text-xs font-mono font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+                    activeTab === 'js'
+                      ? 'bg-[#FF5800] text-white shadow-xs'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  <span>script.js</span>
+                </button>
+              )}
+            </>
           )}
         </div>
 
         {/* Action Controls: Beautify / Wrap / Copy */}
         <div className="flex items-center gap-2">
-          {hasSingleLineIssue && !isPrettified && (
+          {!isCMode && hasSingleLineIssue && !isPrettified && (
             <span className="hidden sm:inline-block text-[10px] text-amber-400 bg-amber-950/70 border border-amber-700/60 px-2 py-0.5 rounded font-mono">
               Single-line code detected
             </span>
           )}
 
-          <button
-            type="button"
-            onClick={() => setIsPrettified(prev => !prev)}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition-colors border cursor-pointer ${
-              isPrettified
-                ? 'bg-[#005075] border-[#0070A0] text-white font-semibold'
-                : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800'
-            }`}
-            title="Toggle between raw submitted code and formatted view"
-          >
-            <Sparkles className="w-3 h-3 text-[#FF5800]" />
-            <span>{isPrettified ? 'Formatted View' : 'Format Code'}</span>
-          </button>
+          {!isCMode && (
+            <button
+              type="button"
+              onClick={() => setIsPrettified(prev => !prev)}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition-colors border cursor-pointer ${
+                isPrettified
+                  ? 'bg-[#005075] border-[#0070A0] text-white font-semibold'
+                  : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800'
+              }`}
+              title="Toggle between raw submitted code and formatted view"
+            >
+              <Sparkles className="w-3 h-3 text-[#FF5800]" />
+              <span>{isPrettified ? 'Formatted View' : 'Format Code'}</span>
+            </button>
+          )}
 
           <button
             type="button"

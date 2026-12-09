@@ -5,7 +5,7 @@
  * validation, and state machine transitions.
  */
 
-export type QuestionDomain = 'html' | 'css' | 'c' | 'cpp' | 'java' | 'python' | 'business';
+export type QuestionDomain = 'html' | 'css' | 'c' | 'ai' | 'cpp' | 'java' | 'python' | 'business';
 
 export type QuestionType =
   | 'single-choice'     // Single-choice MCQ
@@ -79,7 +79,7 @@ export interface Question {
   suggestedWords?: string;      // Advisory word-count range displayed statically to candidates
   maxCharacters?: number;       // Hard maximum character cap enforced on client and server
   codeSnippet?: string;         // Code block under inspection
-  codeLanguage?: 'html' | 'css' | 'html-css';
+  codeLanguage?: 'html' | 'css' | 'html-css' | 'c';
   
   // Type-specific answer payloads
   options?: QuestionOption[];                // For single-choice, multi-select, predict-output (if MCQ), find-error (if MCQ)
@@ -201,6 +201,7 @@ export interface SubmissionEvaluationReport {
   passed?: boolean;
   evaluationStatus: 'in_progress' | 'auto_graded' | 'needs_manual_review' | 'finalized';
   isPendingReview: boolean; // True if any practical question requires instructor marking
+  overallFeedback?: string;
   questionResults: QuestionEvaluationResult[];
   summary: {
     totalQuestions: number;

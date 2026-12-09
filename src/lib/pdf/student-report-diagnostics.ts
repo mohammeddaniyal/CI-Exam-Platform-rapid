@@ -2,11 +2,13 @@ import { SubmissionEvaluationReport, QuestionEvaluationResult, QuestionDomain } 
 import { Exam } from '@/types/exam';
 import { SAMPLE_QUESTIONS } from '@/data/sample-questions';
 import { ALL_BBA_QUESTIONS } from '@/data/bba-questions';
+import { ALL_BCA_QUESTIONS } from '@/data/bca-questions';
 
 export type CurriculumTopicGroup =
   | 'HTML Foundations'
   | 'Core CSS & Layout'
   | 'Interactive & Responsive CSS'
+  | 'C Programming'
   | 'AI Foundations & Prompting'
   | 'AI in Business & Decision-Making'
   | 'Office Productivity, Planning & Reporting';
@@ -334,7 +336,7 @@ const TOPIC_PROFILES: Record<string, CanonicalTopicProfile> = {
 };
 
 const QUESTION_SOURCE_MAP = new Map(
-  [...SAMPLE_QUESTIONS, ...ALL_BBA_QUESTIONS].map((q) => [q.id, q.source?.file || ''])
+  [...SAMPLE_QUESTIONS, ...ALL_BBA_QUESTIONS, ...ALL_BCA_QUESTIONS].map((q) => [q.id, q.source?.file || ''])
 );
 
 function normalizeTopicKey(rawTopic: string): string {
@@ -348,12 +350,18 @@ function resolveFallbackProfile(topicKey: string, domain: QuestionDomain, source
   const dayMatch = sourceFile?.match(/day-(\d+)/i);
   const lessonRef = dayMatch
     ? `Day ${Number(dayMatch[1])}`
+    : domain === 'ai' || domain === 'c'
+    ? 'BCA Internship Curriculum'
     : domain === 'business'
     ? 'Internship Curriculum'
     : 'Curriculum Notes';
   const group: CurriculumTopicGroup =
     domain === 'html'
       ? 'HTML Foundations'
+      : domain === 'c'
+      ? 'C Programming'
+      : domain === 'ai'
+      ? 'AI Foundations & Prompting'
       : domain === 'business'
       ? 'AI in Business & Decision-Making'
       : 'Core CSS & Layout';
@@ -364,7 +372,16 @@ function resolveFallbackProfile(topicKey: string, domain: QuestionDomain, source
     parentDescription: `${domain.toUpperCase()} concepts assessed in this examination`,
     group,
     lessonRef,
-    sortOrder: domain === 'html' ? 20 : domain === 'business' ? 120 : 40,
+    sortOrder:
+      domain === 'html'
+        ? 20
+        : domain === 'c'
+        ? 60
+        : domain === 'ai'
+        ? 100
+        : domain === 'business'
+        ? 120
+        : 40,
     strengthText: `Demonstrated reliable understanding across ${topicKey} questions.`,
     improveText: `Needs further review on ${topicKey} concepts from ${lessonRef}.`,
     recommendationText: `Review ${topicKey} examples in ${sourceFile || 'your lesson notes'} and practise applying the concepts independently.`,

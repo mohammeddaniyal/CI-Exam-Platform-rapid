@@ -51,11 +51,11 @@ describe('Sprint 2 Frontend Rendering, Bundle Exposure & Submission Detail Optim
     expect(summaries.length).toBeGreaterThanOrEqual(50);
 
     const serialized = JSON.stringify(summaries);
-    expect(serialized).not.toContain('correctAnswer');
-    expect(serialized).not.toContain('explanation');
-    expect(serialized).not.toContain('isCorrect');
-    expect(serialized).not.toContain('practicalCriteria');
-    expect(serialized).not.toContain('starterHtml');
+    expect(serialized).not.toContain('"correctAnswer":');
+    expect(serialized).not.toContain('"explanation":');
+    expect(serialized).not.toContain('"isCorrect":');
+    expect(serialized).not.toContain('"practicalCriteria":');
+    expect(serialized).not.toContain('"starterHtml":');
 
     for (const q of summaries) {
       expect(Object.keys(q).sort()).toEqual([

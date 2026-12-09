@@ -79,8 +79,17 @@ function formatEventLabel(ev: SessionEvent): string {
     case 'fullscreen_exited':
       return 'Exited fullscreen mode';
     case 'tab_hidden':
+      if (meta.trigger === 'window_blur') {
+        return 'Window focus lost (switched application or minimized browser)';
+      }
+      if (meta.trigger === 'visibility_hidden') {
+        return 'Switched browser tab / hid examination window';
+      }
       return 'Switched away from exam tab / minimized window';
     case 'tab_visible':
+      if (meta.trigger === 'window_focus') {
+        return 'Window focus restored to examination';
+      }
       return 'Returned to exam tab';
     case 'navigation_attempt':
       return `Attempted browser Back/Forward navigation during active exam (${String(meta.trigger || 'history')})`;

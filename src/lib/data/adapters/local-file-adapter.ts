@@ -49,6 +49,14 @@ import {
   buildLegacyBbaExamDefinition,
   hasBbaExamBlueprintMismatch,
 } from '@/data/bba-exam-blueprint';
+import { ALL_BCA_QUESTIONS } from '@/data/bca-questions';
+import {
+  BCA_EXAM_ID,
+  buildBcaExamDefinition,
+  buildBcaExamSections,
+  hasBcaExamBlueprintMismatch,
+} from '@/data/bca-exam-blueprint';
+import { areQuestionsContentEqual, type ValidatedBcaQuestionBank } from '@/lib/questions/bca-bank';
 import {
   generatePrivateAccessCode,
   generateSessionAccessCode,
@@ -172,6 +180,7 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
   readonly isDemoStore: boolean;
 
   private readonly submissionsFile: string;
+  private readonly questionsFile: string;
   private readonly examsFile: string;
   private readonly eventsFile: string;
   private readonly sessionsFile: string;
@@ -190,6 +199,7 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     this.isDemoStore = Boolean(options.isDemoStore);
 
     this.submissionsFile = path.join(this.dataDir, 'submissions.json');
+    this.questionsFile = path.join(this.dataDir, 'questions.json');
     this.examsFile = path.join(this.dataDir, 'exams.json');
     this.eventsFile = path.join(this.dataDir, 'session-events.json');
     this.sessionsFile = path.join(this.dataDir, 'exam-sessions.json');
@@ -234,6 +244,15 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     if (!this.persistToDisk) return;
     try {
       this.writeJsonAtomic(this.submissionsFile, Array.from(this.stores.submissionsStore.entries()));
+    } catch {
+      // Development fallback
+    }
+  }
+
+  private persistQuestions(): void {
+    if (!this.persistToDisk) return;
+    try {
+      this.writeJsonAtomic(this.questionsFile, Array.from(this.stores.questionsStore.entries()));
     } catch {
       // Development fallback
     }
@@ -312,6 +331,18 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     }
 
     try {
+      if (fs.existsSync(this.questionsFile)) {
+        const data = fs.readFileSync(this.questionsFile, 'utf-8');
+        const entries: [string, Question][] = JSON.parse(data);
+        for (const [k, v] of entries) {
+          this.stores.questionsStore.set(k, v);
+        }
+      }
+    } catch {
+      // Ignore empty/corrupt local cache
+    }
+
+    try {
       if (fs.existsSync(this.examsFile)) {
         const data = fs.readFileSync(this.examsFile, 'utf-8');
         const entries: [string, Exam][] = JSON.parse(data);
@@ -375,20 +406,32 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
 
   private seedData(): void {
     const s = this.stores;
+    if (!s.initialized) {
+      this.loadPersistedData();
+      s.initialized = true;
+    }
+
+    let questionsMutated = false;
     for (const q of SAMPLE_QUESTIONS) {
       if (!s.questionsStore.has(q.id)) {
         s.questionsStore.set(q.id, { ...q });
+        questionsMutated = true;
       }
     }
     for (const q of ALL_BBA_QUESTIONS) {
       if (!s.questionsStore.has(q.id)) {
         s.questionsStore.set(q.id, { ...q });
+        questionsMutated = true;
       }
     }
-
-    if (!s.initialized) {
-      this.loadPersistedData();
-      s.initialized = true;
+    for (const q of ALL_BCA_QUESTIONS) {
+      if (!s.questionsStore.has(q.id)) {
+        s.questionsStore.set(q.id, { ...q });
+        questionsMutated = true;
+      }
+    }
+    if (questionsMutated) {
+      this.persistQuestions();
     }
 
     let instructorsMutated = false;
@@ -442,14 +485,96 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
       this.persistExams();
     }
 
+    const existingBca = s.examsStore.get(BCA_EXAM_ID);
+    if (hasBcaExamBlueprintMismatch(existingBca)) {
+      const bcaExam = buildBcaExamDefinition(s.questionsStore, existingBca, {
+        allowCustomQuestions: false,
+      });
+      s.examsStore.set(BCA_EXAM_ID, bcaExam);
+      this.persistExams();
+    }
+
     this.ensureTemporaryBbaCatalog();
   }
 
+  /**
+   * Synchronizes a validated BCA question bank JSON payload into the local
+   * question & exam store without modifying non-BCA questions, non-BCA exams,
+   * previously imported unused historical questions, or already-started attempt snapshots.
+   */
+  async syncBcaQuestionBank(bank: ValidatedBcaQuestionBank): Promise<{
+    inserted: string[];
+    updated: string[];
+    unchanged: string[];
+    exam: Exam;
+  }> {
+    this.seedData();
+    const s = this.stores;
+    const inserted: string[] = [];
+    const updated: string[] = [];
+    const unchanged: string[] = [];
+    const nowIso = new Date().toISOString();
+
+    for (const incoming of bank.allQuestions) {
+      const existing = s.questionsStore.get(incoming.id);
+      if (!existing) {
+        s.questionsStore.set(incoming.id, {
+          ...incoming,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        inserted.push(incoming.id);
+      } else if (areQuestionsContentEqual(existing, incoming)) {
+        unchanged.push(incoming.id);
+      } else {
+        s.questionsStore.set(incoming.id, {
+          ...incoming,
+          createdAt: existing.createdAt || nowIso,
+          updatedAt: nowIso,
+        });
+        updated.push(incoming.id);
+      }
+    }
+
+    // Preserve previously imported BCA questions that may still be referenced by existing attempts.
+    const incomingMcqIds = bank.mcqs.map((q) => q.id);
+    const incomingPracticalIds = bank.practicalTasks.map((q) => q.id);
+    const existingExam = s.examsStore.get(BCA_EXAM_ID);
+    const existingSecAIds = existingExam?.sections?.[0]?.questionIds ?? [];
+    const existingSecBIds = existingExam?.sections?.[1]?.questionIds ?? [];
+
+    const mergedMcqIds = Array.from(new Set([...incomingMcqIds, ...existingSecAIds]));
+    const mergedPracticalIds = Array.from(new Set([...incomingPracticalIds, ...existingSecBIds]));
+    const baseSections = buildBcaExamSections(bank.allQuestions);
+    const mergedSections: ExamSection[] = [
+      { ...baseSections[0], questionIds: mergedMcqIds },
+      { ...baseSections[1], questionIds: mergedPracticalIds },
+    ];
+
+    const updatedExam = buildBcaExamDefinition(s.questionsStore, existingExam, {
+      sections: mergedSections,
+    });
+    updatedExam.title = bank.title || updatedExam.title;
+    updatedExam.durationMinutes = bank.durationMinutes;
+    updatedExam.totalMarks = bank.totalMarks;
+    updatedExam.updatedAt = nowIso;
+
+    s.examsStore.set(BCA_EXAM_ID, updatedExam);
+    this.persistQuestions();
+    this.persistExams();
+
+    return { inserted, updated, unchanged, exam: updatedExam };
+  }
+
   private ensureTemporaryBbaCatalog(): void {
-    const { exam } = loadBundledTemporaryBbaCatalog();
-    if (!this.stores.examsStore.has(TEMPORARY_BBA_EXAM_ID)) {
-      this.stores.examsStore.set(TEMPORARY_BBA_EXAM_ID, exam);
-      this.persistExams();
+    try {
+      const { exam } = loadBundledTemporaryBbaCatalog();
+      if (!this.stores.examsStore.has(TEMPORARY_BBA_EXAM_ID)) {
+        this.stores.examsStore.set(TEMPORARY_BBA_EXAM_ID, exam);
+        this.persistExams();
+      }
+    } catch {
+      // Optional temporary sample bank file may not exist in workspace.
     }
   }
 
@@ -458,8 +583,12 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
       return this.stores.questionsStore;
     }
     const merged = new Map(this.stores.questionsStore);
-    for (const question of loadBundledTemporaryBbaCatalog().questions) {
-      merged.set(question.id, { ...question });
+    try {
+      for (const question of loadBundledTemporaryBbaCatalog().questions) {
+        merged.set(question.id, { ...question });
+      }
+    } catch {
+      // Optional temporary sample bank file may not exist in workspace.
     }
     return merged;
   }
@@ -1605,6 +1734,8 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
                 trigger: input.trigger || 'browser_navigation',
                 incidentId: input.incidentId,
               }
+            : input.trigger
+            ? { trigger: input.trigger }
             : undefined,
       });
 
@@ -1649,6 +1780,7 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
         violationNumber: sub.violationCount ?? 0,
         deduplicated: !countedViolation,
         incidentId: input.incidentId,
+        ...(input.trigger ? { trigger: input.trigger } : {}),
       },
     });
 
@@ -2296,6 +2428,39 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     this.stores.submissionsStore.set(submissionId, sub);
     this.persistSubmissions();
     return { submission: sub, report };
+  }
+
+  async saveOverallFeedback(
+    submissionId: string,
+    overallFeedback: string,
+    instructorId?: string
+  ) {
+    this.seedData();
+    const sub = await this.getSubmission(submissionId);
+    if (!sub) throw new Error(`Submission ${submissionId} not found.`);
+    if (sub.status === 'in_progress') {
+      throw new Error('Cannot save overall instructor feedback before the examination is submitted.');
+    }
+
+    const trimmed = typeof overallFeedback === 'string' ? overallFeedback.trim() : '';
+    if (trimmed.length > 5000) {
+      throw new Error('Overall instructor feedback cannot exceed 5,000 characters.');
+    }
+
+    const updated: ExamSubmission = {
+      ...sub,
+      overallFeedback: trimmed.length > 0 ? trimmed : undefined,
+      overallFeedbackUpdatedAt: new Date().toISOString(),
+      overallFeedbackBy: instructorId || sub.overallFeedbackBy,
+    };
+
+    this.stores.submissionsStore.set(submissionId, updated);
+    this.persistSubmissions();
+
+    const exam = this.stores.examsStore.get(updated.examId)!;
+    const qLookup = this.getQuestionLookupForExam(updated.examId);
+    const report = evaluateSubmissionAgainstExam(updated, exam, qLookup);
+    return { submission: updated, report };
   }
 
   async finalizeGrading(submissionId: string): Promise<ExamSubmission> {
@@ -3069,6 +3234,7 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     const defaultExam = this.stores.examsStore.get(DEFAULT_EXAM_ID);
     const bbaExam = buildBbaExamDefinition(this.stores.questionsStore);
     const legacyBbaExam = buildLegacyBbaExamDefinition(this.stores.questionsStore);
+    const bcaExam = buildBcaExamDefinition(this.stores.questionsStore);
     this.stores.examsStore.clear();
     if (defaultExam) {
       defaultExam.title = 'Code Impact — Frontend Development Assessment (Test)';
@@ -3086,6 +3252,7 @@ export class LocalFileExamAdapter implements ExamRepositoryAdapter {
     }
     this.stores.examsStore.set(BBA_EXAM_ID, bbaExam);
     this.stores.examsStore.set(BBA_LEGACY_EXAM_ID, legacyBbaExam);
+    this.stores.examsStore.set(BCA_EXAM_ID, bcaExam);
     this.ensureTemporaryBbaCatalog();
     this.persistExams();
   }

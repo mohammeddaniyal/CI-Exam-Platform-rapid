@@ -301,6 +301,12 @@ export const ExamRepository: ExamRepositoryAdapter = {
       criteriaMarks,
       feedback
     ),
+  saveOverallFeedback: (submissionId, overallFeedback, instructorId) =>
+    adapterForSubmission(submissionId).saveOverallFeedback(
+      submissionId,
+      overallFeedback,
+      instructorId
+    ),
   finalizeGrading: (submissionId) =>
     adapterForSubmission(submissionId).finalizeGrading(submissionId),
   publishResult: (submissionId) => adapterForSubmission(submissionId).publishResult(submissionId),

@@ -188,7 +188,7 @@ export interface SanitizedQuestion {
   suggestedWords?: string;
   maxCharacters?: number;
   codeSnippet?: string;
-  codeLanguage?: 'html' | 'css' | 'html-css';
+  codeLanguage?: 'html' | 'css' | 'html-css' | 'c';
   options?: Array<{ id: string; text: string }>; // isCorrect stripped!
   matchingPairs?: Array<{ id: string; left: string; right: string }>;
   orderingItems?: Array<{ id: string; text: string }>; // Scrambled order, canonical sequence stripped!
@@ -412,6 +412,9 @@ export interface ExamSubmission {
   finalizedAt?: string;
   publishedAt?: string;
   resultVersion?: number;
+  overallFeedback?: string;
+  overallFeedbackUpdatedAt?: string;
+  overallFeedbackBy?: string;
 }
 
 /**

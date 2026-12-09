@@ -19,7 +19,7 @@ describe('Three Intentional Development Scenarios Seeding', () => {
     expect(foundations).toBeDefined();
     expect(foundations?.totalMarks).toBe(100);
     expect(foundations?.durationMinutes).toBe(60);
-    expect(allExams.some((exam) => exam.id === 'exam-bba-ai-in-business')).toBe(true);
+    expect(allExams.some((exam) => exam.id === 'exam-bba-ai-digital-skills')).toBe(true);
 
     const allSubmissions = await ExamRepository.listAllSubmissions();
     expect(allSubmissions).toHaveLength(3);

@@ -292,6 +292,18 @@ export default function ExamResultPage({
               </div>
             </div>
 
+            {/* Overall Instructor Feedback */}
+            {(submission.overallFeedback || report?.overallFeedback) && (
+              <div className="text-left rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-950 space-y-1">
+                <div className="font-bold text-[#005075] uppercase tracking-wider text-[11px]">
+                  Overall Instructor Feedback
+                </div>
+                <p className="leading-relaxed whitespace-pre-wrap">
+                  {submission.overallFeedback || report?.overallFeedback}
+                </p>
+              </div>
+            )}
+
             {/* Dynamic Section Performance Breakdown */}
             {report?.sectionBreakdown && Object.keys(report.sectionBreakdown).length > 0 && (
               <div className="text-left bg-white p-4 rounded-xl border border-gray-200 text-xs space-y-3">

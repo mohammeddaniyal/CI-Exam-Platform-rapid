@@ -137,6 +137,7 @@ export async function POST(request: Request) {
       passed: submission.passed,
       publishedAt: submission.publishedAt,
       resultVersion: submission.resultVersion || 1,
+      ...(submission.overallFeedback ? { overallFeedback: submission.overallFeedback } : {}),
       sectionSummaries:
         report?.sectionSummaries ||
         (report?.sectionBreakdown ? Object.values(report.sectionBreakdown) : []),

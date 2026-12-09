@@ -54,6 +54,14 @@ import {
   buildLegacyBbaExamDefinition,
   hasBbaExamBlueprintMismatch,
 } from '@/data/bba-exam-blueprint';
+import { ALL_BCA_QUESTIONS } from '@/data/bca-questions';
+import {
+  BCA_EXAM_ID,
+  buildBcaExamDefinition,
+  buildBcaExamSections,
+  hasBcaExamBlueprintMismatch,
+} from '@/data/bca-exam-blueprint';
+import { areQuestionsContentEqual, type ValidatedBcaQuestionBank } from '@/lib/questions/bca-bank';
 import {
   DEFAULT_FOCUS_MODE_CONFIG,
   DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
@@ -313,6 +321,9 @@ interface DbSubmissionRow {
   finalized_at?: string | null;
   published_at?: string | null;
   result_version?: number | null;
+  overall_feedback?: string | null;
+  overall_feedback_updated_at?: string | null;
+  overall_feedback_by?: string | null;
   session_id?: string | null;
   session_status?: SessionStatus | null;
   last_heartbeat_at?: string | null;
@@ -602,7 +613,12 @@ function assertRpcOk(context: string, data: unknown, error: DbErrorLike | null |
 
 export async function syncQuestionsAndDefaultExamToSupabase(
   adminClient?: SupabaseClient
-): Promise<{ questionsSynced: number; defaultExamSynced: boolean; bbaExamSynced?: boolean }> {
+): Promise<{
+  questionsSynced: number;
+  defaultExamSynced: boolean;
+  bbaExamSynced?: boolean;
+  bcaExamSynced?: boolean;
+}> {
   const client = adminClient ?? createAdminClient();
   const staticQuestions = [...SAMPLE_QUESTIONS, ...ALL_BBA_QUESTIONS];
   const questionRows = staticQuestions.map(serializeQuestionRow);
@@ -723,10 +739,223 @@ export async function syncQuestionsAndDefaultExamToSupabase(
       .eq('id', BBA_LEGACY_EXAM_ID);
   }
 
+  // Sync BCA questions + stratified blueprint cleanly. If the target Supabase database has not yet
+  // applied 20261209000001_bca_ai_domain_support.sql, degrade gracefully for legacy catalogs rather
+  // than breaking HTML/CSS or BBA exam initialization.
+  let bcaQuestionsSyncedCount = 0;
+  let needsBcaSeed = false;
+  try {
+    const bcaQuestionRows = ALL_BCA_QUESTIONS.map(serializeQuestionRow);
+    const { error: bcaQErr } = await client
+      .from('questions')
+      .upsert(bcaQuestionRows, { onConflict: 'id' });
+    if (bcaQErr) {
+      throwDbError('Sync BCA questions', bcaQErr, 500);
+    }
+    bcaQuestionsSyncedCount = bcaQuestionRows.length;
+
+    const { data: existingBcaRow, error: bcaSelErr } = await client
+      .from('exams')
+      .select('*')
+      .eq('id', BCA_EXAM_ID)
+      .maybeSingle();
+    if (bcaSelErr) {
+      throwDbError('Check BCA examination', bcaSelErr, 500);
+    }
+
+    let existingBcaObj: Exam | undefined;
+    needsBcaSeed = !existingBcaRow;
+    if (existingBcaRow) {
+      const { data: secRows } = await client
+        .from('exam_sections')
+        .select('*')
+        .eq('exam_id', BCA_EXAM_ID)
+        .order('order_num', { ascending: true });
+      const { data: linkRows } = await client
+        .from('exam_section_questions')
+        .select('*')
+        .eq('exam_id', BCA_EXAM_ID)
+        .order('order_num', { ascending: true });
+
+      existingBcaObj = mapDbExamRows(
+        existingBcaRow as DbExamRow,
+        (secRows || []) as DbExamSectionRow[],
+        (linkRows || []) as DbSectionQuestionRow[]
+      );
+      needsBcaSeed = hasBcaExamBlueprintMismatch(existingBcaObj);
+    }
+
+    if (needsBcaSeed) {
+      const bcaExam = buildBcaExamDefinition(staticQMap, existingBcaObj);
+      const { error: rpcErr, data: rpcData } = await client.rpc(
+        'fn_upsert_exam_definition',
+        buildUpsertExamRpcParams(bcaExam, {
+          requireStructuralLockCheck: false,
+        })
+      );
+      assertRpcOk('Sync BCA examination blueprint', rpcData, rpcErr);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/chk_questions_domain/i.test(msg)) {
+      console.warn(
+        '[SupabaseSync] Skipping automatic BCA seed until migration 20261209000001_bca_ai_domain_support.sql permits domain "ai".'
+      );
+    } else {
+      throw err;
+    }
+  }
+
   return {
-    questionsSynced: questionRows.length,
+    questionsSynced: questionRows.length + bcaQuestionsSyncedCount,
     defaultExamSynced: needsExamSeed,
     bbaExamSynced: needsBbaSeed,
+    bcaExamSynced: needsBcaSeed,
+  };
+}
+
+/**
+ * Synchronizes a validated BCA question bank JSON payload into Supabase without
+ * modifying non-BCA questions/exams, deleting previously imported historical IDs,
+ * or mutating already-started attempt question snapshots.
+ */
+export async function syncBcaQuestionBankToSupabase(
+  adminClient: SupabaseClient,
+  bank: ValidatedBcaQuestionBank
+): Promise<{
+  inserted: string[];
+  updated: string[];
+  unchanged: string[];
+  exam: Exam;
+}> {
+  const incomingIds = bank.allQuestions.map((q) => q.id);
+  const { data: existingRows, error: selErr } = await adminClient
+    .from('questions')
+    .select('*')
+    .in('id', incomingIds);
+
+  if (selErr) {
+    throwDbError('Inspect existing BCA questions in Supabase', selErr, 500);
+  }
+
+  const existingById = new Map<string, Question>();
+  for (const row of (existingRows || []) as DbQuestionRow[]) {
+    existingById.set(row.id, deserializeQuestionRow(row));
+  }
+
+  const nowIso = new Date().toISOString();
+  const inserted: string[] = [];
+  const updated: string[] = [];
+  const unchanged: string[] = [];
+  const rowsToUpsert: DbQuestionRow[] = [];
+
+  for (const incoming of bank.allQuestions) {
+    const existing = existingById.get(incoming.id);
+    if (!existing) {
+      inserted.push(incoming.id);
+      rowsToUpsert.push(
+        serializeQuestionRow({
+          ...incoming,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        })
+      );
+    } else if (areQuestionsContentEqual(existing, incoming)) {
+      unchanged.push(incoming.id);
+    } else {
+      updated.push(incoming.id);
+      rowsToUpsert.push(
+        serializeQuestionRow({
+          ...incoming,
+          createdAt: existing.createdAt || nowIso,
+          updatedAt: nowIso,
+        })
+      );
+    }
+  }
+
+  if (rowsToUpsert.length > 0) {
+    const { error: upsertErr } = await adminClient
+      .from('questions')
+      .upsert(rowsToUpsert, { onConflict: 'id' });
+    if (upsertErr) {
+      const detail = upsertErr.message || String(upsertErr);
+      if (/chk_questions_domain/i.test(detail)) {
+        throw new ExamRepositoryError(
+          'Supabase questions.chk_questions_domain rejected domain "ai". Apply supabase/migrations/20261209000001_bca_ai_domain_support.sql first.',
+          500
+        );
+      }
+      throwDbError('Upsert BCA questions to Supabase', upsertErr, 500);
+    }
+  }
+
+  const { data: existingBcaRow, error: bcaSelErr } = await adminClient
+    .from('exams')
+    .select('*')
+    .eq('id', BCA_EXAM_ID)
+    .maybeSingle();
+
+  if (bcaSelErr) {
+    throwDbError('Check BCA examination in Supabase', bcaSelErr, 500);
+  }
+
+  let existingBcaObj: Exam | undefined;
+  if (existingBcaRow) {
+    const { data: secRows } = await adminClient
+      .from('exam_sections')
+      .select('*')
+      .eq('exam_id', BCA_EXAM_ID)
+      .order('order_num', { ascending: true });
+    const { data: linkRows } = await adminClient
+      .from('exam_section_questions')
+      .select('*')
+      .eq('exam_id', BCA_EXAM_ID)
+      .order('order_num', { ascending: true });
+
+    existingBcaObj = mapDbExamRows(
+      existingBcaRow as DbExamRow,
+      (secRows || []) as DbExamSectionRow[],
+      (linkRows || []) as DbSectionQuestionRow[]
+    );
+  }
+
+  const existingSecAIds = existingBcaObj?.sections?.[0]?.questionIds ?? [];
+  const existingSecBIds = existingBcaObj?.sections?.[1]?.questionIds ?? [];
+  const mergedMcqIds = Array.from(new Set([...bank.mcqs.map((q) => q.id), ...existingSecAIds]));
+  const mergedPracticalIds = Array.from(
+    new Set([...bank.practicalTasks.map((q) => q.id), ...existingSecBIds])
+  );
+
+  const qMap = new Map<string, Question>();
+  for (const q of bank.allQuestions) qMap.set(q.id, q);
+  const baseSections = buildBcaExamSections(bank.allQuestions);
+  const mergedSections: ExamSection[] = [
+    { ...baseSections[0], questionIds: mergedMcqIds },
+    { ...baseSections[1], questionIds: mergedPracticalIds },
+  ];
+
+  const syncedExam = buildBcaExamDefinition(qMap, existingBcaObj, {
+    sections: mergedSections,
+  });
+  syncedExam.title = bank.title || syncedExam.title;
+  syncedExam.durationMinutes = bank.durationMinutes;
+  syncedExam.totalMarks = bank.totalMarks;
+  syncedExam.updatedAt = nowIso;
+
+  const { error: rpcErr, data: rpcData } = await adminClient.rpc(
+    'fn_upsert_exam_definition',
+    buildUpsertExamRpcParams(syncedExam, {
+      requireStructuralLockCheck: false,
+    })
+  );
+  assertRpcOk('Synchronize BCA examination blueprint', rpcData, rpcErr);
+
+  return {
+    inserted,
+    updated,
+    unchanged,
+    exam: syncedExam,
   };
 }
 
@@ -982,6 +1211,9 @@ function mapDbSubmissionGraph(
     finalizedAt: subRow.finalized_at ?? undefined,
     publishedAt: subRow.published_at ?? undefined,
     resultVersion: subRow.result_version ?? undefined,
+    overallFeedback: subRow.overall_feedback ?? undefined,
+    overallFeedbackUpdatedAt: subRow.overall_feedback_updated_at ?? undefined,
+    overallFeedbackBy: subRow.overall_feedback_by ?? undefined,
   };
 }
 
@@ -1028,7 +1260,9 @@ function computeAnswerVersionStamp(answerRows: DbAnswerRow[]): string {
 export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
   private readonly getClient: () => SupabaseClient;
   private catalogVerifiedInProcess = false;
+  private bcaCatalogCheckedInProcess = false;
   private catalogSyncPromise: Promise<void> | null = null;
+  private bcaSyncPromise: Promise<void> | null = null;
 
   constructor(clientFactory: () => SupabaseClient = createAdminClient) {
     this.getClient = clientFactory;
@@ -1048,12 +1282,15 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     this.catalogSyncPromise = (async () => {
       try {
         const expectedQuestionCount = SAMPLE_QUESTIONS.length + ALL_BBA_QUESTIONS.length;
-        const [{ count: qCount, error: qErr }, { data: exRow, error: exErr }, { data: bbaRow, error: bbaErr }] =
-          await Promise.all([
-            this.client.from('questions').select('id', { count: 'exact', head: true }),
-            this.client.from('exams').select('id, total_marks').eq('id', DEFAULT_EXAM_ID).maybeSingle(),
-            this.client.from('exams').select('id, total_marks').eq('id', BBA_EXAM_ID).maybeSingle(),
-          ]);
+        const [
+          { count: qCount, error: qErr },
+          { data: exRow, error: exErr },
+          { data: bbaRow, error: bbaErr },
+        ] = await Promise.all([
+          this.client.from('questions').select('id', { count: 'exact', head: true }),
+          this.client.from('exams').select('id, total_marks').eq('id', DEFAULT_EXAM_ID).maybeSingle(),
+          this.client.from('exams').select('id, total_marks').eq('id', BBA_EXAM_ID).maybeSingle(),
+        ]);
 
         if (qErr) throwDbError('Verify curriculum question table', qErr, 503);
         if (exErr) throwDbError('Verify default exam row', exErr, 503);
@@ -1079,6 +1316,40 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     })();
 
     await this.catalogSyncPromise;
+  }
+
+  private async ensureBcaCatalogCheckedOnce(): Promise<void> {
+    if (this.bcaCatalogCheckedInProcess) return;
+    if (this.bcaSyncPromise) {
+      await this.bcaSyncPromise;
+      return;
+    }
+
+    this.bcaSyncPromise = (async () => {
+      try {
+        const { data: bcaRow, error: bcaErr } = await this.client
+          .from('exams')
+          .select('id, total_marks')
+          .eq('id', BCA_EXAM_ID)
+          .maybeSingle();
+
+        if (!bcaErr && !bcaRow) {
+          await syncQuestionsAndDefaultExamToSupabase(this.client);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (/chk_questions_domain/i.test(msg)) {
+          console.warn(
+            '[SupabaseSync] BCA exam unavailable in Supabase until migration 20261209000001_bca_ai_domain_support.sql is applied.'
+          );
+        }
+      } finally {
+        this.bcaCatalogCheckedInProcess = true;
+        this.bcaSyncPromise = null;
+      }
+    })();
+
+    await this.bcaSyncPromise;
   }
 
   private async resolveQuestionLookupForIds(qIds: string[]): Promise<Map<string, Question>> {
@@ -1340,6 +1611,7 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
   // Examinations
   async listExams(): Promise<Exam[]> {
     await this.ensureCatalogSeeded();
+    await this.ensureBcaCatalogCheckedOnce();
     const [examRes, secRes, linkRes] = await Promise.all([
       this.client.from('exams').select('*').order('created_at', { ascending: false }),
       this.client.from('exam_sections').select('*').order('order_num', { ascending: true }),
@@ -1371,6 +1643,9 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
 
   async getExamById(id: string): Promise<Exam | undefined> {
     await this.ensureCatalogSeeded();
+    if (id === BCA_EXAM_ID) {
+      await this.ensureBcaCatalogCheckedOnce();
+    }
     const [examRes, secRes, linkRes] = await Promise.all([
       this.client.from('exams').select('*').eq('id', id).maybeSingle(),
       this.client
@@ -2483,6 +2758,51 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
     };
   }
 
+  async saveOverallFeedback(
+    submissionId: string,
+    overallFeedback: string,
+    instructorId?: string
+  ) {
+    await this.ensureCatalogSeeded();
+    const sub = await this.getSubmission(submissionId);
+    if (!sub) throw new Error(`Submission ${submissionId} not found.`);
+    if (sub.status === 'in_progress') {
+      throw new Error('Cannot save overall instructor feedback before the examination is submitted.');
+    }
+
+    const trimmed = typeof overallFeedback === 'string' ? overallFeedback.trim() : '';
+    if (trimmed.length > 5000) {
+      throw new Error('Overall instructor feedback cannot exceed 5,000 characters.');
+    }
+
+    const exam = await this.getExamById(sub.examId);
+    if (!exam) throw new Error(`Examination ${sub.examId} not found.`);
+
+    const nowIso = new Date().toISOString();
+    const { data, error } = await this.client.rpc('fn_save_overall_feedback', {
+      p_submission_id: submissionId,
+      p_overall_feedback: trimmed.length > 0 ? trimmed : null,
+      p_instructor_id: instructorId || null,
+      p_now: nowIso,
+    });
+
+    if (error && /fn_save_overall_feedback|overall_feedback/i.test(error.message || '')) {
+      throw new ExamRepositoryError(
+        'Overall instructor feedback schema is not applied in Supabase yet. Apply supabase/migrations/20261209000002_overall_feedback_and_focus_triggers.sql first.',
+        503
+      );
+    }
+    assertRpcOk('Save overall instructor feedback', data, error);
+
+    const freshSub = await this.getSubmission(submissionId);
+    if (!freshSub) throw new Error(`Submission ${submissionId} not found after saving feedback.`);
+    const qLookup = await this.resolveQuestionLookupForIds(getAllQuestionIds(exam));
+    return {
+      submission: freshSub,
+      report: evaluateSubmissionAgainstExam(freshSub, exam, qLookup),
+    };
+  }
+
   async finalizeGrading(submissionId: string): Promise<ExamSubmission> {
     await this.ensureCatalogSeeded();
     const sub = await this.getSubmission(submissionId);
@@ -3383,13 +3703,15 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
 
     const bbaExam = buildBbaExamDefinition(qMap);
     const legacyBbaExam = buildLegacyBbaExamDefinition(qMap);
+    const bcaExam = buildBcaExamDefinition(qMap);
 
     const { error: delErr } = await this.client
       .from('exams')
       .delete()
       .neq('id', DEFAULT_EXAM_ID)
       .neq('id', BBA_EXAM_ID)
-      .neq('id', BBA_LEGACY_EXAM_ID);
+      .neq('id', BBA_LEGACY_EXAM_ID)
+      .neq('id', BCA_EXAM_ID);
     if (delErr) throwDbError('Reset non-default exams', delErr, 500);
 
     const { data, error } = await this.client.rpc(
@@ -3409,6 +3731,12 @@ export class SupabasePostgresAdapter implements ExamRepositoryAdapter {
       buildUpsertExamRpcParams(legacyBbaExam, { requireStructuralLockCheck: false })
     );
     assertRpcOk('Preserve legacy BBA examination revision', legRpcData, legRpcErr);
+
+    const { data: bcaRpcData, error: bcaRpcErr } = await this.client.rpc(
+      'fn_upsert_exam_definition',
+      buildUpsertExamRpcParams(bcaExam, { requireStructuralLockCheck: false })
+    );
+    assertRpcOk('Reset BCA examination', bcaRpcData, bcaRpcErr);
     this.catalogVerifiedInProcess = true;
   }
 }

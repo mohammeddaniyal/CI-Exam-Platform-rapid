@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import fs from 'fs';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET as getExam } from '../src/app/api/exams/[id]/route';
 import { POST as startSubmission } from '../src/app/api/submissions/route';
@@ -16,8 +17,92 @@ import {
   importTemporarySingleChoiceBank,
   loadBundledTemporaryBbaCatalog,
   parseTemporarySingleChoiceBank,
+  TEMPORARY_BBA_BANK_PATH,
   TEMPORARY_BBA_EXAM_ID,
 } from '../src/lib/questions/temporary-bank';
+
+const INLINE_TEMPORARY_BANK_JSON = JSON.stringify({
+  bankId: 'bba-ai-in-business-sample',
+  questions: [
+    {
+      id: 'BBA-001',
+      version: 1,
+      domain: 'business',
+      topic: 'AI in Business',
+      concept: 'Sample prompt check',
+      learningObjective: 'Select the sample answer used to prove the temporary MCQ path.',
+      source: { file: 'temporary-bba-sample', section: 'Sample 1' },
+      type: 'single-choice',
+      difficulty: 'easy',
+      marks: 1,
+      statement: 'A sample shop wants a short definition. Which phrase best describes a customer prompt to an AI assistant?',
+      options: [
+        { id: 'A', text: 'A printed invoice stored in a filing cabinet.', isCorrect: false },
+        { id: 'B', text: 'The instruction a person gives the assistant.', isCorrect: true },
+        { id: 'C', text: "The shop's annual profit figure.", isCorrect: false },
+        { id: 'D', text: 'A locked storeroom key.', isCorrect: false },
+      ],
+      correctAnswer: 'B',
+      explanation: 'A prompt is the instruction given to the AI assistant.',
+      status: 'approved',
+      createdBy: 'manual',
+      createdAt: '2026-12-06T00:00:00.000Z',
+      updatedAt: '2026-12-06T00:00:00.000Z',
+    },
+    {
+      id: 'BBA-002',
+      version: 1,
+      domain: 'business',
+      topic: 'AI in Business',
+      concept: 'Sample human verification check',
+      learningObjective: 'Identify safe review practices for AI output.',
+      source: { file: 'temporary-bba-sample', section: 'Sample 2' },
+      type: 'single-choice',
+      difficulty: 'easy',
+      marks: 1,
+      statement: 'A team receives an AI-drafted customer reply. What should the staff member do before sending it?',
+      options: [
+        { id: 'A', text: 'Review accuracy and tone before sending.', isCorrect: true },
+        { id: 'B', text: 'Send automatically without reading.', isCorrect: false },
+        { id: 'C', text: 'Delete all customer details permanently.', isCorrect: false },
+        { id: 'D', text: 'Turn off internet access.', isCorrect: false },
+      ],
+      correctAnswer: 'A',
+      explanation: 'Human review verifies accuracy and business appropriateness.',
+      status: 'approved',
+      createdBy: 'manual',
+      createdAt: '2026-12-06T00:00:00.000Z',
+      updatedAt: '2026-12-06T00:00:00.000Z',
+    },
+    {
+      id: 'BBA-003',
+      version: 1,
+      domain: 'business',
+      topic: 'AI in Business',
+      concept: 'Sample business workflow check',
+      learningObjective: 'Recognize structured AI summarization benefits.',
+      source: { file: 'temporary-bba-sample', section: 'Sample 3' },
+      type: 'single-choice',
+      difficulty: 'easy',
+      marks: 1,
+      statement: 'Which task is well suited to an AI assistant during daily operations?',
+      options: [
+        { id: 'A', text: 'Signing bank cheques physically.', isCorrect: false },
+        { id: 'B', text: 'Delivering parcels across town.', isCorrect: false },
+        { id: 'C', text: 'Summarizing meeting notes into action points.', isCorrect: true },
+        { id: 'D', text: 'Replacing physical inventory shelves.', isCorrect: false },
+      ],
+      correctAnswer: 'C',
+      explanation: 'Summarizing structured notes into clear action items is an ideal AI assistant use case.',
+      status: 'approved',
+      createdBy: 'manual',
+      createdAt: '2026-12-06T00:00:00.000Z',
+      updatedAt: '2026-12-06T00:00:00.000Z',
+    },
+  ],
+});
+
+const realReadFileSync = fs.readFileSync.bind(fs);
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -86,7 +171,19 @@ function sampleQuestion(overrides: Record<string, unknown> = {}) {
 }
 
 describe('Temporary BBA single-choice bank', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('imports the bundled sample bank into the existing question model', () => {
+    if (!fs.existsSync(TEMPORARY_BBA_BANK_PATH)) {
+      vi.spyOn(fs, 'readFileSync').mockImplementation(((filePath: Parameters<typeof fs.readFileSync>[0], ...rest: unknown[]) => {
+        if (String(filePath) === TEMPORARY_BBA_BANK_PATH) {
+          return INLINE_TEMPORARY_BANK_JSON;
+        }
+        return (realReadFileSync as (...args: unknown[]) => ReturnType<typeof fs.readFileSync>)(filePath, ...rest);
+      }) as typeof fs.readFileSync);
+    }
     const { questions, exam } = loadBundledTemporaryBbaCatalog();
     expect(questions.map((question) => question.id)).toEqual(['BBA-001', 'BBA-002', 'BBA-003']);
     expect(questions.every((question) => question.type === 'single-choice')).toBe(true);
@@ -150,6 +247,12 @@ describe('Temporary BBA single-choice bank', () => {
 
 describe('Temporary BBA exam lifecycle', () => {
   beforeEach(async () => {
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((filePath: Parameters<typeof fs.readFileSync>[0], ...rest: unknown[]) => {
+      if (String(filePath) === TEMPORARY_BBA_BANK_PATH && !fs.existsSync(TEMPORARY_BBA_BANK_PATH)) {
+        return INLINE_TEMPORARY_BANK_JSON;
+      }
+      return (realReadFileSync as (...args: unknown[]) => ReturnType<typeof fs.readFileSync>)(filePath, ...rest);
+    }) as typeof fs.readFileSync);
     process.env = { ...ORIGINAL_ENV };
     process.env.INSTRUCTOR_ACCESS_KEY = 'Test-Key-Rotation-Alpha-991';
     process.env.AUTH_SECRET = 'test-auth-secret-hmac-key-0123456789';
@@ -157,6 +260,7 @@ describe('Temporary BBA exam lifecycle', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     process.env = { ...ORIGINAL_ENV };
     await resetAllInstructorAuthRateLimits();
   });

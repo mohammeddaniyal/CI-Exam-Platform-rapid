@@ -344,6 +344,11 @@ export interface ExamRepositoryAdapter {
     criteriaMarks: Record<string, number>,
     feedback?: string
   ): Promise<{ submission: ExamSubmission; report: SubmissionEvaluationReport }>;
+  saveOverallFeedback(
+    submissionId: string,
+    overallFeedback: string,
+    instructorId?: string
+  ): Promise<{ submission: ExamSubmission; report: SubmissionEvaluationReport }>;
   finalizeGrading(submissionId: string): Promise<ExamSubmission>;
   publishResult(submissionId: string): Promise<ExamSubmission>;
   reopenResult(submissionId: string, reason?: string): Promise<ExamSubmission>;

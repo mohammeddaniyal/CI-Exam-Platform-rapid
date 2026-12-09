@@ -738,6 +738,37 @@ export function generateStudentReportPDF(
 
   y += summaryBoxHeight + 5.5;
 
+  if (report.overallFeedback && report.overallFeedback.trim().length > 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    const overallLines = doc.splitTextToSize(report.overallFeedback.trim(), CONTENT_WIDTH - 10);
+    const overallBoxHeight = 7 + overallLines.length * 3.9 + 2;
+
+    y = checkPageBreak(doc, y, overallBoxHeight + 5);
+    doc.setFillColor(239, 246, 255);
+    doc.setDrawColor(191, 219, 254);
+    doc.roundedRect(MARGIN, y, CONTENT_WIDTH, overallBoxHeight, RADIUS_SUPPORT, RADIUS_SUPPORT, 'FD');
+
+    doc.setFillColor(0, 80, 117);
+    doc.roundedRect(MARGIN + 2.0, y + 2.6, 1.1, overallBoxHeight - 5.2, 0.55, 0.55, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(0, 80, 117);
+    doc.text('Overall Instructor Feedback', MARGIN + 5.5, y + 5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(30, 58, 138);
+    let fbLineY = y + 9.4;
+    for (const line of overallLines) {
+      doc.text(line, MARGIN + 5, fbLineY);
+      fbLineY += 3.9;
+    }
+
+    y += overallBoxHeight + 5;
+  }
+
   // Section Lists
   const sections: SectionBreakdownItem[] =
     report.sectionSummaries ||
@@ -1133,10 +1164,15 @@ export function generateStudentReportPDF(
       'HTML Foundations',
       'Core CSS & Layout',
       'Interactive & Responsive CSS',
+      'C Programming',
       'AI Foundations & Prompting',
       'AI in Business & Decision-Making',
       'Office Productivity, Planning & Reporting',
     ];
+
+    const TOPIC_COL_WIDTH = 99;
+    const TITLE_DESC_GAP = 2.6; // ~7.4pt (~7-8px) consistent horizontal spacing between bold title and description
+    const LESSON_COL_WIDTH = 24;
 
     for (const groupName of moduleGroups) {
       const rows = diagnostics.groupedTopics.filter((t) => t.group === groupName);
@@ -1156,15 +1192,29 @@ export function generateStudentReportPDF(
 
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(7.2);
+        const titleLines: string[] = doc.splitTextToSize(topic.displayTitle, TOPIC_COL_WIDTH);
         const titleWidth = doc.getTextWidth(topic.displayTitle);
 
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(6.7);
         const descText = `— ${topic.parentDescription}`;
         const descWidth = doc.getTextWidth(descText);
-        const fitsInline = titleWidth + 1.8 + descWidth <= 99;
-        const wrappedDesc = fitsInline ? [] : doc.splitTextToSize(topic.parentDescription, 96);
-        const rowHeight = fitsInline ? 4.9 : 4.2 + wrappedDesc.length * 3.0 + 1.0;
+        const fitsInline =
+          titleLines.length === 1 && titleWidth + TITLE_DESC_GAP + descWidth <= TOPIC_COL_WIDTH;
+        const wrappedDesc: string[] = fitsInline
+          ? []
+          : doc.splitTextToSize(topic.parentDescription, TOPIC_COL_WIDTH - 2);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7);
+        const lessonLines: string[] = doc.splitTextToSize(topic.lessonRef, LESSON_COL_WIDTH);
+
+        const topicHeight = fitsInline
+          ? 4.9
+          : 3.4 + titleLines.length * 3.2 + Math.max(0, wrappedDesc.length - 1) * 3.0 + 1.8;
+        const lessonHeight =
+          lessonLines.length > 1 ? 3.4 + (lessonLines.length - 1) * 3.0 + 1.8 : 4.9;
+        const rowHeight = Math.max(topicHeight, lessonHeight);
 
         y = checkPageBreak(doc, y, rowHeight + 0.8);
 
@@ -1176,18 +1226,22 @@ export function generateStudentReportPDF(
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(7.2);
         doc.setTextColor(15, 23, 42);
-        doc.text(topic.displayTitle, MARGIN + 3, y + 3.4);
+        let titleY = y + 3.4;
+        for (const tLine of titleLines) {
+          doc.text(tLine, MARGIN + 3, titleY);
+          titleY += 3.2;
+        }
 
         if (fitsInline) {
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(6.7);
           doc.setTextColor(100, 116, 139);
-          doc.text(descText, MARGIN + 3 + titleWidth + 1.8, y + 3.4);
+          doc.text(descText, MARGIN + 3 + titleWidth + TITLE_DESC_GAP, y + 3.4);
         } else {
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(6.6);
           doc.setTextColor(100, 116, 139);
-          let descY = y + 6.4;
+          let descY = y + 3.4 + titleLines.length * 3.2;
           for (const dLine of wrappedDesc) {
             doc.text(dLine, MARGIN + 5, descY);
             descY += 3.0;
@@ -1198,7 +1252,11 @@ export function generateStudentReportPDF(
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7);
         doc.setTextColor(71, 85, 105);
-        doc.text(topic.lessonRef, MARGIN + 106, midY);
+        let lessonY = midY;
+        for (const lLine of lessonLines) {
+          doc.text(lLine, MARGIN + 106, lessonY);
+          lessonY += 3.0;
+        }
         doc.text(String(topic.questionsCount), MARGIN + 134, midY, { align: 'center' });
 
         if (topic.hasPendingPractical) {
@@ -1610,6 +1668,33 @@ export function generateInstructorReportPDF(
       y += 6;
     }
     y += 5;
+  }
+
+  if (report.overallFeedback && report.overallFeedback.trim().length > 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    const auditFbLines = doc.splitTextToSize(report.overallFeedback.trim(), CONTENT_WIDTH - 10);
+    const auditFbHeight = 7 + auditFbLines.length * 3.9 + 2;
+    y = checkPageBreak(doc, y, auditFbHeight + 6);
+
+    doc.setFillColor(239, 246, 255);
+    doc.setDrawColor(191, 219, 254);
+    doc.roundedRect(MARGIN, y, CONTENT_WIDTH, auditFbHeight, RADIUS_SUPPORT, RADIUS_SUPPORT, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(0, 80, 117);
+    doc.text('Overall Instructor Feedback', MARGIN + 4, y + 5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(30, 58, 138);
+    let auditFbY = y + 9.4;
+    for (const line of auditFbLines) {
+      doc.text(line, MARGIN + 4, auditFbY);
+      auditFbY += 3.9;
+    }
+    y += auditFbHeight + 5;
   }
 
   // Complete Question & Answer Audit Sheet

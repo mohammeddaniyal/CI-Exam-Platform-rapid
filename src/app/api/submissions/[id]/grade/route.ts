@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { ExamRepository } from '@/lib/data/exam-repository';
-import { requireInstructorApi } from '@/lib/security/instructor-auth';
+import {
+  getInstructorSessionFromRequest,
+  requireInstructorApi,
+} from '@/lib/security/instructor-auth';
 import { omitServerSubmissionSecrets } from '@/lib/security/student-attempt-auth';
 
 export async function POST(
@@ -35,6 +38,20 @@ export async function POST(
         success: true,
         submission: omitServerSubmissionSecrets(submission),
         newAccessCode, // Returned ONCE to instructor for direct communication to student
+      });
+    }
+
+    if (body.action === 'save_overall_feedback') {
+      const instSession = await getInstructorSessionFromRequest(request);
+      const result = await ExamRepository.saveOverallFeedback(
+        id,
+        typeof body.overallFeedback === 'string' ? body.overallFeedback : '',
+        instSession?.instructor?.instructorId
+      );
+      return NextResponse.json({
+        success: true,
+        submission: omitServerSubmissionSecrets(result.submission),
+        report: result.report,
       });
     }
 

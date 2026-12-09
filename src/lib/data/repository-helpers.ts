@@ -40,6 +40,15 @@ import {
   BBA_LEGACY_EXAM_TOTAL_MARKS,
   HISTORICAL_BBA_90_QUESTION_MARKS,
 } from '@/data/bba-exam-blueprint';
+import { ALL_BCA_QUESTIONS } from '@/data/bca-questions';
+import {
+  BCA_EXAM_ID,
+  BCA_MCQ_SECTION_ID,
+  getEffectiveExamQuestionCount,
+  getEffectiveSectionQuestionCount,
+  isBcaStratifiedExam,
+  selectStratifiedBcaMcqIds,
+} from '@/data/bca-exam-blueprint';
 import {
   DEFAULT_FOCUS_MODE_CONFIG,
   DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
@@ -287,6 +296,9 @@ export function buildStaticQuestionMap(): Map<string, Question> {
   for (const q of ALL_BBA_QUESTIONS) {
     map.set(q.id, { ...q });
   }
+  for (const q of ALL_BCA_QUESTIONS) {
+    map.set(q.id, { ...q });
+  }
   return map;
 }
 
@@ -313,8 +325,12 @@ export function buildAttemptShuffleOrders(
 
   const orderedSections = [...(exam.sections || [])].sort((a, b) => a.order - b.order);
   for (const sec of orderedSections) {
-    questionOrder[sec.id] = fisherYatesShuffle(sec.questionIds);
-    for (const qId of sec.questionIds) {
+    const selectedIds =
+      isBcaStratifiedExam(exam) && sec.id === BCA_MCQ_SECTION_ID
+        ? selectStratifiedBcaMcqIds(sec.questionIds, questionLookup)
+        : fisherYatesShuffle(sec.questionIds);
+    questionOrder[sec.id] = selectedIds;
+    for (const qId of selectedIds) {
       const q = questionLookup.get(qId);
       if (q?.options && q.options.length > 1) {
         optionOrder[q.id] = fisherYatesShuffle(q.options.map((o) => o.id));
@@ -333,6 +349,32 @@ export function buildAttemptShuffleOrders(
   }
 
   return { questionOrder, optionOrder };
+}
+
+function resolveSectionQuestionIdsForAttempt(
+  exam: Exam,
+  sec: ExamSection,
+  questionLookup: Map<string, Question>,
+  persistedOrder?: string[]
+): string[] {
+  if (isBcaStratifiedExam(exam) && sec.id === BCA_MCQ_SECTION_ID) {
+    if (Array.isArray(persistedOrder) && persistedOrder.length > 0) {
+      const canonicalSet = new Set(sec.questionIds);
+      const seen = new Set<string>();
+      const subset: string[] = [];
+      for (const id of persistedOrder) {
+        if (canonicalSet.has(id) && !seen.has(id)) {
+          subset.push(id);
+          seen.add(id);
+        }
+      }
+      if (subset.length > 0) {
+        return subset;
+      }
+    }
+    return selectStratifiedBcaMcqIds(sec.questionIds, questionLookup);
+  }
+  return mergeOrderedIds(sec.questionIds, persistedOrder);
 }
 
 function mergeOrderedIds(canonicalIds: string[], persistedOrder?: string[]): string[] {
@@ -472,7 +514,12 @@ export function buildStudentExamPayloadFromExam(
   const sortedSections = [...(exam.sections || [])].sort((a, b) => a.order - b.order);
   const orderedSections: ExamSection[] = sortedSections.map((sec) => ({
     ...sec,
-    questionIds: mergeOrderedIds(sec.questionIds, submission?.questionOrder?.[sec.id]),
+    questionIds: resolveSectionQuestionIdsForAttempt(
+      exam,
+      sec,
+      questionLookup,
+      submission?.questionOrder?.[sec.id]
+    ),
   }));
 
   const allQIds =
@@ -573,7 +620,7 @@ export function buildStudentExamSummaryFromExam(exam: Exam): StudentExamSummary 
     title: sec.title,
     description: sec.description,
     order: sec.order,
-    questionCount: sec.questionIds.length,
+    questionCount: getEffectiveSectionQuestionCount(exam, sec),
     marks: sec.marks,
   }));
 
@@ -584,7 +631,7 @@ export function buildStudentExamSummaryFromExam(exam: Exam): StudentExamSummary 
     instructions: exam.instructions,
     durationMinutes: exam.durationMinutes,
     totalMarks: exam.totalMarks,
-    questionCount: getAllQuestionIds(exam).length,
+    questionCount: getEffectiveExamQuestionCount(exam),
     sections,
     accessEnabled: config.accessEnabled,
     startsAt: exam.startsAt,
@@ -717,7 +764,32 @@ export function evaluateSubmissionAgainstExam(
   exam: Exam,
   questionLookup: Map<string, Question>
 ) {
-  const allQIds = getAllQuestionIds(exam);
+  const sortedSections = [...(exam.sections || [])].sort((a, b) => a.order - b.order);
+  const effectiveExamSections =
+    sortedSections.length > 0
+      ? sortedSections.map((sec) => {
+          if (isBcaStratifiedExam(exam) && sec.id === BCA_MCQ_SECTION_ID) {
+            const assignedIds = resolveSectionQuestionIdsForAttempt(
+              exam,
+              sec,
+              questionLookup,
+              sub.questionOrder?.[sec.id]
+            );
+            const assignedSet = new Set(assignedIds);
+            return {
+              ...sec,
+              questionIds: sec.questionIds.filter((qId) => assignedSet.has(qId)),
+            };
+          }
+          // Preserve canonical section question order for fixed papers (HTML/CSS, BBA, BCA-SEC-B)
+          return sec;
+        })
+      : undefined;
+
+  const allQIds =
+    effectiveExamSections && effectiveExamSections.length > 0
+      ? effectiveExamSections.flatMap((sec) => sec.questionIds)
+      : getAllQuestionIds(exam);
   const canonicalQuestions: Question[] = [];
   for (const qId of allQIds) {
     const q = questionLookup.get(qId);
@@ -730,8 +802,8 @@ export function evaluateSubmissionAgainstExam(
     (exam.id === BBA_LEGACY_EXAM_ID || exam.id === BBA_EXAM_ID);
 
   const effectiveSections =
-    preserveHistorical90 && exam.sections
-      ? exam.sections.map((sec) => ({
+    preserveHistorical90 && effectiveExamSections
+      ? effectiveExamSections.map((sec) => ({
           ...sec,
           marks: sec.questionIds.reduce(
             (sum, qId) =>
@@ -739,7 +811,7 @@ export function evaluateSubmissionAgainstExam(
             0
           ),
         }))
-      : exam.sections;
+      : effectiveExamSections;
 
   return evaluateSubmission(canonicalQuestions, Object.values(sub.answers || {}), {
     submissionId: sub.id,
@@ -750,6 +822,7 @@ export function evaluateSubmissionAgainstExam(
     studentReference: sub.studentReference,
     passingPercentage: exam.passingPercentage,
     practicalGrades: sub.practicalGrades,
+    overallFeedback: sub.overallFeedback,
     sections: effectiveSections,
   });
 }
@@ -986,7 +1059,7 @@ export function buildPublicSessionSummary(
     instructorName,
     status: session.status,
     totalMarks: exam.totalMarks,
-    questionCount: getAllQuestionIds(exam).length,
+    questionCount: getEffectiveExamQuestionCount(exam),
     focusMode: session.focusMode ?? exam.focusMode,
   };
 }

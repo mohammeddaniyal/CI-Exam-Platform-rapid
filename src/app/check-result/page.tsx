@@ -36,6 +36,7 @@ interface PublishedResult {
   passed: boolean;
   publishedAt: string;
   resultVersion: number;
+  overallFeedback?: string;
   sectionSummaries: Array<{
     sectionId: string;
     title: string;
@@ -286,6 +287,18 @@ export default function CheckResultPage() {
                     </div>
                   </div>
                 </div>
+
+                {/* Overall Instructor Feedback */}
+                {publishedResult.result.overallFeedback && (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-950 space-y-1.5">
+                    <div className="font-bold text-[#005075] uppercase tracking-wider text-[11px]">
+                      Overall Instructor Feedback
+                    </div>
+                    <p className="leading-relaxed whitespace-pre-wrap">
+                      {publishedResult.result.overallFeedback}
+                    </p>
+                  </div>
+                )}
 
                 {/* Manual Assessment Feedback Breakdown (Practical & Descriptive) */}
                 {(() => {

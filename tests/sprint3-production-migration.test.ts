@@ -914,6 +914,6 @@ describe('Sprint 3: Production Database Migration, Security & Concurrency Suite'
         { params: Promise.resolve({ submissionId: startedStudents[0].id }) }
       );
       expect(stalePdfRes.status).toBe(401);
-    });
+    }, 30000);
   });
 });

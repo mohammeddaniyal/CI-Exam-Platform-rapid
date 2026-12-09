@@ -5,7 +5,10 @@ import { seedThreeDevelopmentScenarios } from '@/lib/testing/dev-scenarios';
 import { ExamRepository } from '@/lib/data/exam-repository';
 import { generateStudentReportPDF, getSignatureAsset } from '@/lib/pdf/report-generator';
 import { buildStudentReportDiagnostics } from '@/lib/pdf/student-report-diagnostics';
-import type { QuestionEvaluationResult } from '@/types/question';
+import { evaluateSubmission } from '@/lib/evaluation/evaluator';
+import { ALL_BCA_QUESTIONS } from '@/data/bca-questions';
+import type { QuestionEvaluationResult, StudentAnswer } from '@/types/question';
+import type { PracticalGradeRecord } from '@/types/exam';
 
 function countPdfPages(pdfBytes: Uint8Array): number {
   const raw = Buffer.from(pdfBytes).toString('latin1');
@@ -241,5 +244,79 @@ describe('Student Examination Report Card Refinement (Iteration 2)', () => {
     expect(page2FooterIdx).toBeGreaterThan(-1);
     expect(rec3Idx).toBeGreaterThan(-1);
     expect(rec3Idx).toBeLessThan(page2FooterIdx);
+  });
+
+  it('renders HTML, CSS, C, and AI Topic-Wise rows with horizontal title-description gap and non-overlapping wrapped Lesson/Description text', async () => {
+    const examBca = (await ExamRepository.getExam('exam-bca-internship-final-v1'))!;
+    const aiMcqs = ALL_BCA_QUESTIONS.filter((q) => q.type !== 'practical' && q.domain === 'ai').slice(0, 8);
+    const htmlMcqs = ALL_BCA_QUESTIONS.filter((q) => q.type !== 'practical' && q.domain === 'html').slice(0, 11);
+    const cssMcqs = ALL_BCA_QUESTIONS.filter((q) => q.type !== 'practical' && q.domain === 'css').slice(0, 9);
+    const cMcqs = ALL_BCA_QUESTIONS.filter((q) => q.type !== 'practical' && q.domain === 'c').slice(0, 12);
+    const pracs = ALL_BCA_QUESTIONS.filter((q) => q.type === 'practical');
+    const selectedQuestions = [...aiMcqs, ...htmlMcqs, ...cssMcqs, ...cMcqs, ...pracs];
+
+    const answers: StudentAnswer[] = selectedQuestions.map((q, idx) =>
+      q.type === 'practical'
+        ? {
+            questionId: q.id,
+            value: { html: '<h1>Hello</h1>', css: 'h1 { color: blue; }' },
+          }
+        : {
+            questionId: q.id,
+            value: idx % 4 === 0 ? 'wrong' : q.correctAnswer,
+          }
+    );
+
+    const practicalGrades: Record<string, PracticalGradeRecord> = Object.fromEntries(
+      pracs.map((q) => [
+        q.id,
+        {
+          questionId: q.id,
+          criteriaMarks: Object.fromEntries((q.practicalCriteria || []).map((r) => [r.id, r.marks])),
+          marksAwarded: q.marks,
+          maxMarks: q.marks,
+          feedback: 'Accurate structure and syntax.',
+          gradedAt: new Date().toISOString(),
+        },
+      ])
+    );
+
+    const report = evaluateSubmission(selectedQuestions, answers, {
+      submissionId: 'sub-bca-layout-check',
+      examId: examBca.id,
+      studentName: 'Aarav Sharma',
+      studentReference: 'CI-2026-BCA99',
+      practicalGrades,
+    });
+
+    const pdfBytes = generateStudentReportPDF(report, examBca, {
+      examDate: new Date().toISOString(),
+      issuedDate: new Date().toISOString(),
+    });
+    const raw = pdfRawUnescaped(pdfBytes);
+
+    // Every curriculum module group present for HTML, CSS, C, and AI
+    expect(raw).toContain('HTML FOUNDATIONS');
+    expect(raw).toContain('CORE CSS & LAYOUT');
+    expect(raw).toContain('C PROGRAMMING');
+    expect(raw).toContain('AI FOUNDATIONS & PROMPTING');
+
+    // Long lessonRef ('BCA Internship Curriculum') wraps cleanly inside the Lesson column instead of colliding with Qs
+    expect(raw).toContain('(BCA Internship)');
+    expect(raw).toContain('(Curriculum)');
+    expect(raw).not.toContain('BCA Internship Curriculum1');
+
+    // Inline Topic-Wise descriptions are placed horizontally offset from the bold title with >= 2.4mm gap
+    const seeded = await seedThreeDevelopmentScenarios();
+    const scenA = seeded.find((s) => s.scenario === 'A')!;
+    const subA = (await ExamRepository.getSubmission(scenA.submissionId))!;
+    const examFrontend = (await ExamRepository.getExam(subA.examId))!;
+    const reportFrontend = await ExamRepository.getEvaluationReport(scenA.submissionId);
+    const frontendRaw = pdfRawUnescaped(generateStudentReportPDF(reportFrontend, examFrontend));
+
+    // Verify Helvetica bold title and regular description exist separately in Topic-Wise Performance table
+    expect(frontendRaw).toContain('HTML Basics & Document Structure');
+    expect(frontendRaw).toContain('Page skeleton, headings & clean tag nesting');
+    expect(frontendRaw).toContain('CSS Grid & Layout Selection');
   });
 });

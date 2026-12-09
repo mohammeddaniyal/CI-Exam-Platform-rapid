@@ -57,7 +57,7 @@ import {
 } from '../src/lib/security/instructor-auth';
 import { RESULT_AUTH_COOKIE_NAME } from '../src/lib/security/result-auth';
 import { resetAllResultVerifyRateLimits } from '../src/lib/security/rate-limiter';
-import { TEMPORARY_BBA_EXAM_ID } from '../src/lib/questions/temporary-bank';
+import { DEFAULT_EXAM_ID } from '../src/lib/data/repository-helpers';
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -100,7 +100,9 @@ interface RawBbaJson {
 }
 
 function loadReferenceJson(): RawBbaJson {
-  const jsonPath = path.resolve(process.cwd(), 'BBA-QUESTIONS.json');
+  const movedPath = path.resolve(process.cwd(), 'question-banks', 'BBA-QUESTIONS.json');
+  const rootPath = path.resolve(process.cwd(), 'BBA-QUESTIONS.json');
+  const jsonPath = fs.existsSync(movedPath) ? movedPath : rootPath;
   return JSON.parse(fs.readFileSync(jsonPath, 'utf-8')) as RawBbaJson;
 }
 
@@ -348,7 +350,7 @@ describe('BBA Descriptive Workflow, Rubric Grading, Publishing & Security', () =
     const catalogBody = await catalogRes.json();
     const examIds = (catalogBody.exams as Array<{ id: string }>).map((e) => e.id);
     expect(examIds).toContain(BBA_EXAM_ID);
-    expect(examIds).toContain(TEMPORARY_BBA_EXAM_ID);
+    expect(examIds).toContain(DEFAULT_EXAM_ID);
 
     // 2. Sanitized student payload preserves instructions & rubric criteria while stripping keys
     const examRes = await getExam(

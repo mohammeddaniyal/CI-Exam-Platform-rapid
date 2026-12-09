@@ -110,6 +110,10 @@ export function InstructorSubmissionDetailClient({
   const [instructorFeedback, setInstructorFeedback] = useState<Record<string, string>>(
     initRubrics.initialFeedback
   );
+  const [overallFeedbackText, setOverallFeedbackText] = useState<string>(
+    initialSubmission?.overallFeedback || ''
+  );
+  const [isSavingOverallFeedback, setIsSavingOverallFeedback] = useState(false);
 
   const [isSaving, setIsSaving] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
@@ -259,6 +263,33 @@ export function InstructorSubmissionDetailClient({
       alert(err instanceof Error ? err.message : 'Error saving practical grade');
     } finally {
       setIsSaving(null);
+    }
+  };
+
+  const handleSaveOverallFeedback = async () => {
+    setIsSavingOverallFeedback(true);
+    setSaveSuccess(null);
+    try {
+      const res = await fetch(`/api/submissions/${submissionId}/grade`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save_overall_feedback',
+          overallFeedback: overallFeedbackText,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to save overall instructor feedback.');
+      }
+      setSubmission(data.submission);
+      setOverallFeedbackText(data.submission?.overallFeedback || '');
+      setSaveSuccess('__overall_feedback__');
+      setTimeout(() => setSaveSuccess(null), 4000);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Error saving overall instructor feedback');
+    } finally {
+      setIsSavingOverallFeedback(false);
     }
   };
 
@@ -868,114 +899,154 @@ export function InstructorSubmissionDetailClient({
                   ) : (
                     <>
                       {/* Lazy Code & Live Preview On-Demand Toolbar */}
-                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="text-xs text-slate-700 flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-slate-900">Submitted Practical Workspace:</span>
-                          <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-slate-200">
-                            HTML: {htmlLen} chars
-                          </span>
-                          <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-slate-200">
-                            CSS: {cssLen} chars
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={isCodeOpen ? 'secondary' : 'outline'}
-                            onClick={() =>
-                              setOpenCodeIds((prev) => ({
-                                ...prev,
-                                [q.questionId]: !prev[q.questionId],
-                              }))
-                            }
-                            className="gap-1.5 text-xs"
-                          >
-                            <Code2 className="w-3.5 h-3.5 text-[#FF5800]" />
-                            {isCodeOpen ? 'Hide Code' : 'Inspect Source Code'}
-                          </Button>
-
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={isPreviewOpen ? 'secondary' : 'outline'}
-                            onClick={() =>
-                              setOpenPreviewIds((prev) => ({
-                                ...prev,
-                                [q.questionId]: !prev[q.questionId],
-                              }))
-                            }
-                            className="gap-1.5 text-xs border-[#005075]/30 text-[#005075]"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            {isPreviewOpen ? 'Close Live Preview' : 'Load Live Preview'}
-                          </Button>
-
-                          {(!isCodeOpen || !isPreviewOpen) && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => {
-                                setOpenCodeIds((prev) => ({ ...prev, [q.questionId]: true }));
-                                setOpenPreviewIds((prev) => ({ ...prev, [q.questionId]: true }));
-                              }}
-                              className="text-xs text-[#005075]"
-                            >
-                              Open Side-by-Side
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-
-                      {(isCodeOpen || isPreviewOpen) && (
-                        <div
-                          className={`grid grid-cols-1 ${
-                            isCodeOpen && isPreviewOpen ? 'lg:grid-cols-2' : ''
-                          } gap-5`}
-                        >
-                          {isCodeOpen && (
-                            <div>
-                              <div className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center justify-between">
-                                <span className="flex items-center gap-1.5 font-bold text-gray-900">
-                                  <Code2 className="w-4 h-4 text-[#FF5800]" />
-                                  <span>Submitted Source Code</span>
-                                </span>
-                                <span className="text-[11px] text-gray-400">Preserves original syntax &amp; linebreaks</span>
+                      {(() => {
+                        const isCPractical = q.domain === 'c';
+                        return (
+                          <>
+                            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="text-xs text-slate-700 flex flex-wrap items-center gap-2">
+                                <span className="font-semibold text-slate-900">Submitted Practical Workspace:</span>
+                                {isCPractical ? (
+                                  <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-slate-200">
+                                    main.c: {htmlLen} chars
+                                  </span>
+                                ) : (
+                                  <>
+                                    <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-slate-200">
+                                      HTML: {htmlLen} chars
+                                    </span>
+                                    <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-slate-200">
+                                      CSS: {cssLen} chars
+                                    </span>
+                                  </>
+                                )}
                               </div>
-                              <LazyCodeReviewViewer
-                                html={studentCode.html || ''}
-                                css={studentCode.css || ''}
-                                className="h-[360px]"
-                              />
-                            </div>
-                          )}
 
-                          {isPreviewOpen && (
-                            <div>
-                              <div className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center justify-between">
-                                <span className="flex items-center gap-1.5 font-bold text-gray-900">
-                                  <Eye className="w-4 h-4 text-[#005075]" />
-                                  <span>Live Sandboxed Preview</span>
-                                </span>
-                                <span className="text-[11px] text-gray-400">Isolated &bull; Safe execution</span>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant={isCodeOpen ? 'secondary' : 'outline'}
+                                  onClick={() =>
+                                    setOpenCodeIds((prev) => ({
+                                      ...prev,
+                                      [q.questionId]: !prev[q.questionId],
+                                    }))
+                                  }
+                                  className="gap-1.5 text-xs"
+                                >
+                                  <Code2 className="w-3.5 h-3.5 text-[#FF5800]" />
+                                  {isCodeOpen
+                                    ? 'Hide Code'
+                                    : isCPractical
+                                    ? 'Inspect C Source Code'
+                                    : 'Inspect Source Code'}
+                                </Button>
+
+                                {!isCPractical && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={isPreviewOpen ? 'secondary' : 'outline'}
+                                    onClick={() =>
+                                      setOpenPreviewIds((prev) => ({
+                                        ...prev,
+                                        [q.questionId]: !prev[q.questionId],
+                                      }))
+                                    }
+                                    className="gap-1.5 text-xs border-[#005075]/30 text-[#005075]"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                    {isPreviewOpen ? 'Close Live Preview' : 'Load Live Preview'}
+                                  </Button>
+                                )}
+
+                                {!isCPractical && (!isCodeOpen || !isPreviewOpen) && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setOpenCodeIds((prev) => ({ ...prev, [q.questionId]: true }));
+                                      setOpenPreviewIds((prev) => ({ ...prev, [q.questionId]: true }));
+                                    }}
+                                    className="text-xs text-[#005075]"
+                                  >
+                                    Open Side-by-Side
+                                  </Button>
+                                )}
                               </div>
-                              <LazyLiveCodePreview
-                                html={studentCode.html || ''}
-                                css={studentCode.css || ''}
-                                previewKey={q.questionId}
-                                title={`Preview for ${q.questionId}`}
-                                headerLabel="Sandboxed Submission Output"
-                                emptyHtmlMessage="No HTML submitted."
-                                heightClassName="h-[325px]"
-                                debounceMs={0}
-                                className="border-gray-200 shadow-xs"
-                              />
                             </div>
-                          )}
-                        </div>
-                      )}
+
+                            {(isCodeOpen || (!isCPractical && isPreviewOpen)) && (
+                              <div
+                                className={`grid grid-cols-1 ${
+                                  isCodeOpen && !isCPractical && isPreviewOpen ? 'lg:grid-cols-2' : ''
+                                } gap-5`}
+                              >
+                                {isCodeOpen && (
+                                  <div>
+                                    <div className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center justify-between">
+                                      <span className="flex items-center gap-1.5 font-bold text-gray-900">
+                                        <Code2 className="w-4 h-4 text-[#FF5800]" />
+                                        <span>
+                                          {isCPractical ? 'Submitted C Source Code (main.c)' : 'Submitted Source Code'}
+                                        </span>
+                                      </span>
+                                      <span className="text-[11px] text-gray-400">Preserves original syntax &amp; linebreaks</span>
+                                    </div>
+                                    <LazyCodeReviewViewer
+                                      html={studentCode.html || ''}
+                                      css={studentCode.css || ''}
+                                      language={isCPractical ? 'c' : 'html-css'}
+                                      className="h-[360px]"
+                                    />
+                                  </div>
+                                )}
+
+                                {!isCPractical && isPreviewOpen && (
+                                  <div>
+                                    <div className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center justify-between">
+                                      <span className="flex items-center gap-1.5 font-bold text-gray-900">
+                                        <Eye className="w-4 h-4 text-[#005075]" />
+                                        <span>Live Sandboxed Preview</span>
+                                      </span>
+                                      <span className="text-[11px] text-gray-400">Isolated &bull; Safe execution</span>
+                                    </div>
+                                    <LazyLiveCodePreview
+                                      html={studentCode.html || ''}
+                                      css={studentCode.css || ''}
+                                      previewKey={q.questionId}
+                                      title={`Preview for ${q.questionId}`}
+                                      headerLabel="Sandboxed Submission Output"
+                                      emptyHtmlMessage="No HTML submitted."
+                                      heightClassName="h-[325px]"
+                                      debounceMs={0}
+                                      className="border-gray-200 shadow-xs"
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {typeof q.correctAnswer === 'string' && q.correctAnswer.trim().length > 0 && (
+                              <details className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 text-xs">
+                                <summary className="cursor-pointer font-semibold text-slate-800 select-none">
+                                  Examiner Reference Solution &amp; Notes
+                                </summary>
+                                <div className="mt-2 space-y-2">
+                                  {q.explanation && (
+                                    <p className="text-slate-600 text-[11px]">{q.explanation}</p>
+                                  )}
+                                  <pre className="p-3 rounded-md bg-slate-900 text-slate-100 font-mono text-[11px] overflow-x-auto whitespace-pre-wrap">
+                                    {q.correctAnswer}
+                                  </pre>
+                                </div>
+                              </details>
+                            )}
+                          </>
+                        );
+                      })()}
                     </>
                   )}
 
@@ -1099,6 +1170,59 @@ export function InstructorSubmissionDetailClient({
             );
           })}
         </div>
+      )}
+
+      {/* Overall Instructor Feedback (Independent of Marks & Publication Status) */}
+      {submission.status !== 'in_progress' && (
+        <Card className="border-blue-200/80 shadow-sm overflow-hidden">
+          <CardHeader className="bg-blue-50/70 border-b border-blue-100 py-3.5 px-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-sm font-bold text-[#05192F]">
+                  Overall Instructor Feedback
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-600 mt-0.5">
+                  Shown to the candidate on their report card and downloadable PDF. Saving feedback never alters marks, grades, or publication status.
+                </CardDescription>
+              </div>
+              {submission.overallFeedbackUpdatedAt && (
+                <span className="text-[11px] font-mono text-slate-500 shrink-0">
+                  Last saved: {new Date(submission.overallFeedbackUpdatedAt).toLocaleString()}
+                </span>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent className="p-6 space-y-3">
+            <textarea
+              id="overall-instructor-feedback"
+              rows={3}
+              maxLength={5000}
+              value={overallFeedbackText}
+              onChange={(e) => setOverallFeedbackText(e.target.value)}
+              placeholder="Write overall guidance on the student's performance, strengths, and recommended next steps..."
+              className="w-full text-xs p-3 border border-slate-200 rounded-lg outline-none focus:border-[#005075] bg-white text-slate-900"
+            />
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                {saveSuccess === '__overall_feedback__' && (
+                  <span className="text-xs font-semibold text-green-600 flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Overall instructor feedback saved!
+                  </span>
+                )}
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSaveOverallFeedback}
+                disabled={isSavingOverallFeedback}
+                className="gap-1.5 text-xs bg-[#005075] hover:bg-[#003b57] text-white"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {isSavingOverallFeedback ? 'Saving Feedback...' : 'Save Overall Feedback'}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       {/* Objective Questions Audit (Collapsible & Loaded Lazily On Demand) */}

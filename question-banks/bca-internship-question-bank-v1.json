@@ -1,0 +1,2294 @@
+{
+  "bankId": "bca-internship-final-v1",
+  "title": "BCA – 15-Day Internship Final Examination",
+  "version": 1,
+  "status": "authoring-draft",
+  "sourceDocument": "BCA – 15-Day Internship Final Examination, Final Question Bank – Version 1",
+  "examBlueprint": {
+    "totalMarks": 100,
+    "durationMinutes": 90,
+    "negativeMarking": false,
+    "partialMarking": true,
+    "mcqSection": {
+      "questionCount": 40,
+      "marksPerQuestion": 2,
+      "totalMarks": 80
+    },
+    "practicalSection": {
+      "taskCount": 4,
+      "marksPerTask": 5,
+      "totalMarks": 20
+    }
+  },
+  "randomSelection": {
+    "poolQuestionCount": 55,
+    "examQuestionCount": 40,
+    "selectionMode": "random-within-domain",
+    "mustPreserveDomainQuotas": true,
+    "domainQuotas": {
+      "ai": 8,
+      "html": 11,
+      "css": 9,
+      "c": 12
+    },
+    "note": "Select the exact domain quota for every attempt; do not sample 40 uniformly from the whole pool."
+  },
+  "domainSummary": {
+    "ai": {
+      "pool": 11,
+      "exam": 8,
+      "marks": 16
+    },
+    "html": {
+      "pool": 15,
+      "exam": 11,
+      "marks": 22
+    },
+    "css": {
+      "pool": 12,
+      "exam": 9,
+      "marks": 18
+    },
+    "c": {
+      "pool": 17,
+      "exam": 12,
+      "marks": 24
+    }
+  },
+  "questions": [
+    {
+      "id": "BCA-AI-001",
+      "version": 1,
+      "domain": "ai",
+      "topic": "AI basics",
+      "concept": "AI basics",
+      "learningObjective": "Answer a beginner-level question about ai basics.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What does AI stand for?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Automatic Internet",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "Artificial Intelligence",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "Advanced Information",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "Artificial Internet",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "AI means Artificial Intelligence."
+    },
+    {
+      "id": "BCA-AI-002",
+      "version": 1,
+      "domain": "ai",
+      "topic": "Everyday AI",
+      "concept": "Everyday AI",
+      "learningObjective": "Answer a beginner-level question about everyday ai.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which is an example of AI in daily life?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Wooden chair",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "Paper notebook",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "Face unlock on a smartphone",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "Pencil",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "Face recognition can use AI."
+    },
+    {
+      "id": "BCA-AI-003",
+      "version": 1,
+      "domain": "ai",
+      "topic": "Generative AI",
+      "concept": "Generative AI",
+      "learningObjective": "Answer a beginner-level question about generative ai.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What is Generative AI mainly used for?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Creating new content such as text and images",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "Only storing files",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "Switching off computers",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "Printing documents",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "Generative AI creates new content."
+    },
+    {
+      "id": "BCA-AI-004",
+      "version": 1,
+      "domain": "ai",
+      "topic": "Prompt engineering",
+      "concept": "Prompt engineering",
+      "learningObjective": "Answer a beginner-level question about prompt engineering.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What is a prompt?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A computer keyboard",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "An instruction given to an AI tool",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "A programming language",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "A type of monitor",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "A prompt is an instruction or input to an AI tool."
+    },
+    {
+      "id": "BCA-AI-005",
+      "version": 1,
+      "domain": "ai",
+      "topic": "Prompt engineering",
+      "concept": "Prompt engineering",
+      "learningObjective": "Answer a beginner-level question about prompt engineering.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which prompt is more effective?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Tell me something.",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "Explain.",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "Explain HTML forms to beginners with two examples.",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "Hello.",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "Specific prompts provide useful context."
+    },
+    {
+      "id": "BCA-AI-006",
+      "version": 1,
+      "domain": "ai",
+      "topic": "Prompt engineering",
+      "concept": "Prompt engineering",
+      "learningObjective": "Answer a beginner-level question about prompt engineering.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What is role-based prompting?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Asking AI to act from a particular role",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "Turning off an AI tool",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "Installing an operating system",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "Deleting a prompt",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "It asks AI to respond from a specified role."
+    },
+    {
+      "id": "BCA-AI-007",
+      "version": 1,
+      "domain": "ai",
+      "topic": "AI tools",
+      "concept": "AI tools",
+      "learningObjective": "Answer a beginner-level question about ai tools.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which of these is an AI assistant?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Notepad",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "ChatGPT",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "Calculator",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "Paint",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "ChatGPT is an AI assistant."
+    },
+    {
+      "id": "BCA-AI-008",
+      "version": 1,
+      "domain": "ai",
+      "topic": "Responsible AI",
+      "concept": "Responsible AI",
+      "learningObjective": "Answer a beginner-level question about responsible ai.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What should you do before using AI-generated code?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Copy it without checking",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "Delete it",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "Test and verify it",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "Ignore the output",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "AI-generated code should be checked and tested."
+    },
+    {
+      "id": "BCA-HTML-001",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML basics",
+      "concept": "HTML basics",
+      "learningObjective": "Answer a beginner-level question about html basics.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What does HTML stand for?",
+      "options": [
+        {
+          "id": "A",
+          "text": "HyperText Markup Language",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "HighText Machine Language",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "Hyper Transfer Main Language",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "Home Tool Markup Language",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "HTML means HyperText Markup Language."
+    },
+    {
+      "id": "BCA-HTML-002",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML basics",
+      "concept": "HTML basics",
+      "learningObjective": "Answer a beginner-level question about html basics.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What is the main purpose of HTML?",
+      "options": [
+        {
+          "id": "A",
+          "text": "To style webpages",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "To structure webpage content",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "To manage computer hardware",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "To create operating systems",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "HTML structures webpage content."
+    },
+    {
+      "id": "BCA-HTML-003",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML elements",
+      "concept": "HTML elements",
+      "learningObjective": "Answer a beginner-level question about html elements.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which tag is used for the largest main heading?",
+      "options": [
+        {
+          "id": "A",
+          "text": "<p>",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "<h6>",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "<h1>",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "<br>",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "h1 is the highest-level heading."
+    },
+    {
+      "id": "BCA-HTML-004",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML elements",
+      "concept": "HTML elements",
+      "learningObjective": "Answer a beginner-level question about html elements.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which tag creates a paragraph?",
+      "options": [
+        {
+          "id": "A",
+          "text": "<p>",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "<img>",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "<table>",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "<a>",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "The p element represents a paragraph."
+    },
+    {
+      "id": "BCA-HTML-005",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML elements",
+      "concept": "HTML elements",
+      "learningObjective": "Answer a beginner-level question about html elements.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which tag inserts an image?",
+      "options": [
+        {
+          "id": "A",
+          "text": "<picturetext>",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "<img>",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "<imagefile>",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "<src>",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "img embeds an image."
+    },
+    {
+      "id": "BCA-HTML-006",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML attributes",
+      "concept": "HTML attributes",
+      "learningObjective": "Answer a beginner-level question about html attributes.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which attribute specifies a hyperlink destination?",
+      "options": [
+        {
+          "id": "A",
+          "text": "src",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "alt",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "href",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "width",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "href specifies a link destination."
+    },
+    {
+      "id": "BCA-HTML-007",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML lists",
+      "concept": "HTML lists",
+      "learningObjective": "Answer a beginner-level question about html lists.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which tag creates an unordered list?",
+      "options": [
+        {
+          "id": "A",
+          "text": "<ol>",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "<ul>",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "<li>",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "<p>",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "ul creates an unordered list."
+    },
+    {
+      "id": "BCA-HTML-008",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML tables",
+      "concept": "HTML tables",
+      "learningObjective": "Answer a beginner-level question about html tables.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which tag creates a table row?",
+      "options": [
+        {
+          "id": "A",
+          "text": "<td>",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "<th>",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "<tr>",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "<tabledata>",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "tr represents a table row."
+    },
+    {
+      "id": "BCA-HTML-009",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML forms",
+      "concept": "HTML forms",
+      "learningObjective": "Answer a beginner-level question about html forms.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which tag is used to collect information from users?",
+      "options": [
+        {
+          "id": "A",
+          "text": "<form>",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "<footer>",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "<head>",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "<title>",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "form groups user-input controls."
+    },
+    {
+      "id": "BCA-HTML-010",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML structure",
+      "concept": "HTML structure",
+      "learningObjective": "Answer a beginner-level question about html structure.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which section contains visible webpage content?",
+      "options": [
+        {
+          "id": "A",
+          "text": "<head>",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "<body>",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "<title>",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "<!DOCTYPE>",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "Visible content belongs inside body."
+    },
+    {
+      "id": "BCA-HTML-011",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML elements",
+      "concept": "HTML elements",
+      "learningObjective": "Answer a beginner-level question about html elements.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which tag creates a line break?",
+      "options": [
+        {
+          "id": "A",
+          "text": "<p>",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "<br>",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "<hr>",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "<h1>",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "br inserts a line break."
+    },
+    {
+      "id": "BCA-CSS-001",
+      "version": 1,
+      "domain": "css",
+      "topic": "CSS basics",
+      "concept": "CSS basics",
+      "learningObjective": "Answer a beginner-level question about css basics.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What does CSS stand for?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Computer Style System",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "Cascading Style Sheets",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "Creative Style Software",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "Colorful Styling System",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "CSS means Cascading Style Sheets."
+    },
+    {
+      "id": "BCA-CSS-002",
+      "version": 1,
+      "domain": "css",
+      "topic": "CSS basics",
+      "concept": "CSS basics",
+      "learningObjective": "Answer a beginner-level question about css basics.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What is the main purpose of CSS?",
+      "options": [
+        {
+          "id": "A",
+          "text": "To design and style webpages",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "To store database records",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "To create hardware",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "To write C programs",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "CSS controls webpage presentation."
+    },
+    {
+      "id": "BCA-CSS-003",
+      "version": 1,
+      "domain": "css",
+      "topic": "CSS properties",
+      "concept": "CSS properties",
+      "learningObjective": "Answer a beginner-level question about css properties.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which property changes text color?",
+      "options": [
+        {
+          "id": "A",
+          "text": "background-color",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "font-size",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "color",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "margin",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "color sets text color."
+    },
+    {
+      "id": "BCA-CSS-004",
+      "version": 1,
+      "domain": "css",
+      "topic": "CSS properties",
+      "concept": "CSS properties",
+      "learningObjective": "Answer a beginner-level question about css properties.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which property changes an element's background color?",
+      "options": [
+        {
+          "id": "A",
+          "text": "background-color",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "text-align",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "padding",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "border",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "background-color sets the background."
+    },
+    {
+      "id": "BCA-CSS-005",
+      "version": 1,
+      "domain": "css",
+      "topic": "CSS properties",
+      "concept": "CSS properties",
+      "learningObjective": "Answer a beginner-level question about css properties.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which property changes text size?",
+      "options": [
+        {
+          "id": "A",
+          "text": "font-size",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "font-color",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "text-width",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "size-text",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "font-size controls text size."
+    },
+    {
+      "id": "BCA-CSS-006",
+      "version": 1,
+      "domain": "css",
+      "topic": "CSS box model",
+      "concept": "CSS box model",
+      "learningObjective": "Answer a beginner-level question about css box model.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What does padding mean in CSS?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Space outside the border",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "Space inside the border",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "Text color",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "Background image",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "Padding is space between content and border."
+    },
+    {
+      "id": "BCA-CSS-007",
+      "version": 1,
+      "domain": "css",
+      "topic": "CSS properties",
+      "concept": "CSS properties",
+      "learningObjective": "Answer a beginner-level question about css properties.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which property creates a border around an element?",
+      "options": [
+        {
+          "id": "A",
+          "text": "margin",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "border",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "color",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "width",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "border draws an element border."
+    },
+    {
+      "id": "BCA-CSS-008",
+      "version": 1,
+      "domain": "css",
+      "topic": "CSS layout",
+      "concept": "CSS layout",
+      "learningObjective": "Answer a beginner-level question about css layout.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which value enables a flexible row or column layout?",
+      "options": [
+        {
+          "id": "A",
+          "text": "display: none",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "display: flex",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "font-size",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "background-color",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "display:flex enables Flexbox."
+    },
+    {
+      "id": "BCA-CSS-009",
+      "version": 1,
+      "domain": "css",
+      "topic": "Responsive design",
+      "concept": "Responsive design",
+      "learningObjective": "Answer a beginner-level question about responsive design.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What is responsive web design?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A website only for computers",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "A website that adjusts to different screen sizes",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "A website without images",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "A website with only text",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "Responsive design adapts to screen sizes."
+    },
+    {
+      "id": "BCA-C-001",
+      "version": 1,
+      "domain": "c",
+      "topic": "C basics",
+      "concept": "C basics",
+      "learningObjective": "Answer a beginner-level question about c basics.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which of these is a programming language?",
+      "options": [
+        {
+          "id": "A",
+          "text": "HTML",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "CSS",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "C",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "Chrome",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "C is a programming language."
+    },
+    {
+      "id": "BCA-C-002",
+      "version": 1,
+      "domain": "c",
+      "topic": "C program structure",
+      "concept": "C program structure",
+      "learningObjective": "Answer a beginner-level question about c program structure.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which function is the usual starting point of a basic C program?",
+      "options": [
+        {
+          "id": "A",
+          "text": "start()",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "main()",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "print()",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "run()",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "A hosted C program begins execution at main."
+    },
+    {
+      "id": "BCA-C-003",
+      "version": 1,
+      "domain": "c",
+      "topic": "C header files",
+      "concept": "C header files",
+      "learningObjective": "Answer a beginner-level question about c header files.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which header is commonly used for printf() and scanf()?",
+      "options": [
+        {
+          "id": "A",
+          "text": "<math.h>",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "<stdio.h>",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "<string.h>",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "<conio.h>",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "stdio.h declares standard input/output functions."
+    },
+    {
+      "id": "BCA-C-004",
+      "version": 1,
+      "domain": "c",
+      "topic": "C data types",
+      "concept": "C data types",
+      "learningObjective": "Answer a beginner-level question about c data types.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which data type stores a whole number?",
+      "options": [
+        {
+          "id": "A",
+          "text": "int",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "float",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "char",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "void",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "int stores integer values."
+    },
+    {
+      "id": "BCA-C-005",
+      "version": 1,
+      "domain": "c",
+      "topic": "C data types",
+      "concept": "C data types",
+      "learningObjective": "Answer a beginner-level question about c data types.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which data type stores a decimal value?",
+      "options": [
+        {
+          "id": "A",
+          "text": "int",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "char",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "float",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "void",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "float stores floating-point values."
+    },
+    {
+      "id": "BCA-C-006",
+      "version": 1,
+      "domain": "c",
+      "topic": "C data types",
+      "concept": "C data types",
+      "learningObjective": "Answer a beginner-level question about c data types.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which data type stores a single character?",
+      "options": [
+        {
+          "id": "A",
+          "text": "int",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "float",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "char",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "double",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "char stores a character."
+    },
+    {
+      "id": "BCA-C-007",
+      "version": 1,
+      "domain": "c",
+      "topic": "C input/output",
+      "concept": "C input/output",
+      "learningObjective": "Answer a beginner-level question about c input/output.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which function displays output in C?",
+      "options": [
+        {
+          "id": "A",
+          "text": "scanf()",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "printf()",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "input()",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "read()",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "printf displays formatted output."
+    },
+    {
+      "id": "BCA-C-008",
+      "version": 1,
+      "domain": "c",
+      "topic": "C input/output",
+      "concept": "C input/output",
+      "learningObjective": "Answer a beginner-level question about c input/output.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which function takes input from the user?",
+      "options": [
+        {
+          "id": "A",
+          "text": "printf()",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "display()",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "scanf()",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "output()",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "scanf reads formatted input."
+    },
+    {
+      "id": "BCA-C-009",
+      "version": 1,
+      "domain": "c",
+      "topic": "C operators",
+      "concept": "C operators",
+      "learningObjective": "Answer a beginner-level question about c operators.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which operator is used for addition?",
+      "options": [
+        {
+          "id": "A",
+          "text": "-",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "*",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "+",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "/",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "The plus sign is the addition operator."
+    },
+    {
+      "id": "BCA-C-010",
+      "version": 1,
+      "domain": "c",
+      "topic": "C output prediction",
+      "concept": "C output prediction",
+      "learningObjective": "Answer a beginner-level question about c output prediction.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "What is printed by int a=10; int b=5; printf(\"%d\",a+b);",
+      "options": [
+        {
+          "id": "A",
+          "text": "5",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "10",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "15",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "50",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "10 plus 5 equals 15."
+    },
+    {
+      "id": "BCA-C-011",
+      "version": 1,
+      "domain": "c",
+      "topic": "C operators",
+      "concept": "C operators",
+      "learningObjective": "Answer a beginner-level question about c operators.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which operator finds the remainder after division?",
+      "options": [
+        {
+          "id": "A",
+          "text": "/",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "%",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "*",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "+",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "% is the modulus operator."
+    },
+    {
+      "id": "BCA-C-012",
+      "version": 1,
+      "domain": "c",
+      "topic": "C variables",
+      "concept": "C variables",
+      "learningObjective": "Answer a beginner-level question about c variables.",
+      "sourceRef": "BCA-15-Day-Internship-Final-Examination",
+      "type": "single-choice",
+      "difficulty": "easy",
+      "marks": 2,
+      "statement": "Which is a correct variable declaration in C?",
+      "options": [
+        {
+          "id": "A",
+          "text": "int age;",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "age int;",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "integer age;",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "declare age;",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "The data type comes before the variable name."
+    },
+    {
+      "id": "BCA-AI-009",
+      "version": 1,
+      "domain": "ai",
+      "topic": "AI basics",
+      "concept": "AI basics",
+      "learningObjective": "Answer a beginner-level question about ai basics.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "If an AI tool gives an answer, what is a sensible next step?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Believe every word immediately",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "Check whether the answer is correct",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "Never read the answer",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "Share it without checking",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "Verify AI output before relying on it."
+    },
+    {
+      "id": "BCA-AI-010",
+      "version": 1,
+      "domain": "ai",
+      "topic": "Generative AI",
+      "concept": "Generative AI",
+      "learningObjective": "Answer a beginner-level question about generative ai.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "Which task can a generative AI tool help with?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Drafting a short paragraph",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "Charging a laptop battery",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "Replacing a keyboard",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "Cleaning a monitor",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "Generative AI can draft text."
+    },
+    {
+      "id": "BCA-AI-011",
+      "version": 1,
+      "domain": "ai",
+      "topic": "Prompt engineering",
+      "concept": "Prompt engineering",
+      "learningObjective": "Answer a beginner-level question about prompt engineering.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "Which detail can make an AI explanation more useful?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The learner's level",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "The computer wallpaper",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "The keyboard brand",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "The monitor size",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "Specifying the learner's level improves relevance."
+    },
+    {
+      "id": "BCA-HTML-012",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML structure",
+      "concept": "HTML structure",
+      "learningObjective": "Answer a beginner-level question about html structure.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "Which declaration is commonly placed at the beginning of an HTML5 page?",
+      "options": [
+        {
+          "id": "A",
+          "text": "<start>",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "<!DOCTYPE html>",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "<begin>",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "<html5>",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "DOCTYPE declares the document type."
+    },
+    {
+      "id": "BCA-HTML-013",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML links",
+      "concept": "HTML links",
+      "learningObjective": "Answer a beginner-level question about html links.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "Which tag creates a hyperlink?",
+      "options": [
+        {
+          "id": "A",
+          "text": "<a>",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "<linktext>",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "<href>",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "<url>",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "The a element creates hyperlinks."
+    },
+    {
+      "id": "BCA-HTML-014",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML lists",
+      "concept": "HTML lists",
+      "learningObjective": "Answer a beginner-level question about html lists.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "Which tag represents one item in an HTML list?",
+      "options": [
+        {
+          "id": "A",
+          "text": "<ul>",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "<li>",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "<ol>",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "<item>",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "li represents a list item."
+    },
+    {
+      "id": "BCA-HTML-015",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML images",
+      "concept": "HTML images",
+      "learningObjective": "Answer a beginner-level question about html images.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "Which attribute tells an img element where the image file is located?",
+      "options": [
+        {
+          "id": "A",
+          "text": "href",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "src",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "alt",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "target",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "src specifies the image resource."
+    },
+    {
+      "id": "BCA-CSS-010",
+      "version": 1,
+      "domain": "css",
+      "topic": "CSS selectors",
+      "concept": "CSS selectors",
+      "learningObjective": "Answer a beginner-level question about css selectors.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "Which symbol is used before a class name in a CSS selector?",
+      "options": [
+        {
+          "id": "A",
+          "text": "#",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": ".",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "*",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "@",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "A dot selects a class."
+    },
+    {
+      "id": "BCA-CSS-011",
+      "version": 1,
+      "domain": "css",
+      "topic": "CSS box model",
+      "concept": "CSS box model",
+      "learningObjective": "Answer a beginner-level question about css box model.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "What does margin control in CSS?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Space outside an element's border",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "Space inside an element's border",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "Text content",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "The page title",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "Margin creates space outside the border."
+    },
+    {
+      "id": "BCA-CSS-012",
+      "version": 1,
+      "domain": "css",
+      "topic": "CSS properties",
+      "concept": "CSS properties",
+      "learningObjective": "Answer a beginner-level question about css properties.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "Which property is commonly used to center-align text?",
+      "options": [
+        {
+          "id": "A",
+          "text": "font-size",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "text-align",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "padding",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "border",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "text-align controls text alignment."
+    },
+    {
+      "id": "BCA-C-013",
+      "version": 1,
+      "domain": "c",
+      "topic": "C syntax",
+      "concept": "C syntax",
+      "learningObjective": "Answer a beginner-level question about c syntax.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "Which symbol usually ends a C statement?",
+      "options": [
+        {
+          "id": "A",
+          "text": ".",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": ";",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": ":",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": ",",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "Most C statements end with a semicolon."
+    },
+    {
+      "id": "BCA-C-014",
+      "version": 1,
+      "domain": "c",
+      "topic": "C comments",
+      "concept": "C comments",
+      "learningObjective": "Answer a beginner-level question about c comments.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "Which symbol starts a single-line comment in C?",
+      "options": [
+        {
+          "id": "A",
+          "text": "//",
+          "isCorrect": true
+        },
+        {
+          "id": "B",
+          "text": "##",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "<!--",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "**",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "A",
+      "explanation": "// begins a single-line C comment."
+    },
+    {
+      "id": "BCA-C-015",
+      "version": 1,
+      "domain": "c",
+      "topic": "C variables",
+      "concept": "C variables",
+      "learningObjective": "Answer a beginner-level question about c variables.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "Which operator assigns a value to a variable?",
+      "options": [
+        {
+          "id": "A",
+          "text": "==",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "=",
+          "isCorrect": true
+        },
+        {
+          "id": "C",
+          "text": "!=",
+          "isCorrect": false
+        },
+        {
+          "id": "D",
+          "text": "%",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "B",
+      "explanation": "A single equals sign performs assignment."
+    },
+    {
+      "id": "BCA-C-016",
+      "version": 1,
+      "domain": "c",
+      "topic": "C operators",
+      "concept": "C operators",
+      "learningObjective": "Answer a beginner-level question about c operators.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "What is the value of result after int result = 9 - 4;?",
+      "options": [
+        {
+          "id": "A",
+          "text": "3",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "4",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "5",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "13",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "9 minus 4 equals 5."
+    },
+    {
+      "id": "BCA-C-017",
+      "version": 1,
+      "domain": "c",
+      "topic": "C input/output",
+      "concept": "C input/output",
+      "learningObjective": "Answer a beginner-level question about c input/output.",
+      "sourceRef": "Additional-Easy-Question-Pool",
+      "type": "single-choice",
+      "difficulty": "very-easy",
+      "marks": 2,
+      "statement": "Which format specifier is commonly used to display an int with printf?",
+      "options": [
+        {
+          "id": "A",
+          "text": "%c",
+          "isCorrect": false
+        },
+        {
+          "id": "B",
+          "text": "%f",
+          "isCorrect": false
+        },
+        {
+          "id": "C",
+          "text": "%d",
+          "isCorrect": true
+        },
+        {
+          "id": "D",
+          "text": "%s",
+          "isCorrect": false
+        }
+      ],
+      "correctAnswer": "C",
+      "explanation": "%d is used for an int."
+    }
+  ],
+  "practicalTasks": [
+    {
+      "id": "BCA-PRACTICAL-001",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML basics",
+      "type": "html-practical",
+      "difficulty": "very-easy-guided",
+      "marks": 5,
+      "statement": "Complete the HTML code by adding a heading 'Welcome to My Page', a paragraph 'My name is Daniyal', and a button 'Click Me'.",
+      "starterCode": "<!DOCTYPE html>\n<html>\n<head><title>My Page</title></head>\n<body>\n    <!-- Add your heading here -->\n    <!-- Add your paragraph here -->\n    <!-- Add your button here -->\n</body>\n</html>",
+      "markingRubric": [
+        {
+          "criterion": "Correct heading tag and text",
+          "marks": 2
+        },
+        {
+          "criterion": "Correct paragraph tag and text",
+          "marks": 1
+        },
+        {
+          "criterion": "Correct button tag and text",
+          "marks": 2
+        }
+      ],
+      "referenceSolution": "<h1>Welcome to My Page</h1>\n<p>My name is Daniyal</p>\n<button>Click Me</button>",
+      "partialCredit": true
+    },
+    {
+      "id": "BCA-PRACTICAL-002",
+      "version": 1,
+      "domain": "c",
+      "topic": "C variables and output",
+      "type": "c-practical",
+      "difficulty": "very-easy-guided",
+      "marks": 5,
+      "statement": "Complete a C program to store and display your age.",
+      "starterCode": "#include <stdio.h>\nint main()\n{\n    // Declare an integer variable\n    // Store your age\n    // Display your age\n    return 0;\n}",
+      "expectedOutput": "Example: My age is 21",
+      "markingRubric": [
+        {
+          "criterion": "Correct integer variable declaration",
+          "marks": 1
+        },
+        {
+          "criterion": "Correct assignment",
+          "marks": 1
+        },
+        {
+          "criterion": "Correct printf statement",
+          "marks": 2
+        },
+        {
+          "criterion": "Basic program structure",
+          "marks": 1
+        }
+      ],
+      "referenceSolution": "#include <stdio.h>\nint main(){ int age = 21; printf(\"My age is %d\", age); return 0; }",
+      "partialCredit": true
+    },
+    {
+      "id": "BCA-PRACTICAL-003",
+      "version": 1,
+      "domain": "html",
+      "topic": "HTML and CSS",
+      "type": "html-css-practical",
+      "difficulty": "moderate-partially-guided",
+      "marks": 5,
+      "statement": "Create a webpage titled 'Student Information' containing a 'Student Profile' heading, a paragraph with your name, an unordered list with any two hobbies, a blue heading, and a light background.",
+      "starterCode": "<!DOCTYPE html>\n<html>\n<head>\n<title>Student Information</title>\n<style>\n/* Write your CSS here */\n</style>\n</head>\n<body>\n<!-- Add your HTML content here -->\n</body>\n</html>",
+      "markingRubric": [
+        {
+          "criterion": "Correct heading",
+          "marks": 1
+        },
+        {
+          "criterion": "Paragraph with name",
+          "marks": 1
+        },
+        {
+          "criterion": "List with two hobbies",
+          "marks": 1
+        },
+        {
+          "criterion": "Blue heading using CSS",
+          "marks": 1
+        },
+        {
+          "criterion": "Light background using CSS",
+          "marks": 1
+        }
+      ],
+      "referenceSolution": "<style>h1{color:blue} body{background-color:lightyellow}</style>\n<h1>Student Profile</h1><p>My name is Daniyal</p><ul><li>Reading</li><li>Cricket</li></ul>",
+      "partialCredit": true
+    },
+    {
+      "id": "BCA-PRACTICAL-004",
+      "version": 1,
+      "domain": "c",
+      "topic": "C input, output and operators",
+      "type": "c-practical",
+      "difficulty": "moderate-partially-guided",
+      "marks": 5,
+      "statement": "Write a simple C program to input two numbers, add them and display their sum.",
+      "starterCode": "#include <stdio.h>\nint main()\n{\n    int a, b, sum;\n    // Take first number as input\n    // Take second number as input\n    // Calculate the sum\n    // Display the sum\n    return 0;\n}",
+      "expectedOutput": "For inputs 10 and 20, display Sum = 30.",
+      "markingRubric": [
+        {
+          "criterion": "Variable declaration",
+          "marks": 1
+        },
+        {
+          "criterion": "Correct input statements",
+          "marks": 1
+        },
+        {
+          "criterion": "Addition operation",
+          "marks": 1
+        },
+        {
+          "criterion": "Correct output statement",
+          "marks": 1
+        },
+        {
+          "criterion": "Basic program structure",
+          "marks": 1
+        }
+      ],
+      "referenceSolution": "#include <stdio.h>\nint main(){int a,b,sum; scanf(\"%d\",&a); scanf(\"%d\",&b); sum=a+b; printf(\"Sum = %d\",sum); return 0;}",
+      "partialCredit": true,
+      "examinerNote": "Award relevant partial marks when the addition logic is correct but a minor input/output syntax mistake remains."
+    }
+  ],
+  "answerKey": {
+    "visibility": "examiner-only",
+    "answers": {
+      "BCA-AI-001": "B",
+      "BCA-AI-002": "C",
+      "BCA-AI-003": "A",
+      "BCA-AI-004": "B",
+      "BCA-AI-005": "C",
+      "BCA-AI-006": "A",
+      "BCA-AI-007": "B",
+      "BCA-AI-008": "C",
+      "BCA-HTML-001": "A",
+      "BCA-HTML-002": "B",
+      "BCA-HTML-003": "C",
+      "BCA-HTML-004": "A",
+      "BCA-HTML-005": "B",
+      "BCA-HTML-006": "C",
+      "BCA-HTML-007": "B",
+      "BCA-HTML-008": "C",
+      "BCA-HTML-009": "A",
+      "BCA-HTML-010": "B",
+      "BCA-HTML-011": "B",
+      "BCA-CSS-001": "B",
+      "BCA-CSS-002": "A",
+      "BCA-CSS-003": "C",
+      "BCA-CSS-004": "A",
+      "BCA-CSS-005": "A",
+      "BCA-CSS-006": "B",
+      "BCA-CSS-007": "B",
+      "BCA-CSS-008": "B",
+      "BCA-CSS-009": "B",
+      "BCA-C-001": "C",
+      "BCA-C-002": "B",
+      "BCA-C-003": "B",
+      "BCA-C-004": "A",
+      "BCA-C-005": "C",
+      "BCA-C-006": "C",
+      "BCA-C-007": "B",
+      "BCA-C-008": "C",
+      "BCA-C-009": "C",
+      "BCA-C-010": "C",
+      "BCA-C-011": "B",
+      "BCA-C-012": "A",
+      "BCA-AI-009": "B",
+      "BCA-AI-010": "A",
+      "BCA-AI-011": "A",
+      "BCA-HTML-012": "B",
+      "BCA-HTML-013": "A",
+      "BCA-HTML-014": "B",
+      "BCA-HTML-015": "B",
+      "BCA-CSS-010": "B",
+      "BCA-CSS-011": "A",
+      "BCA-CSS-012": "B",
+      "BCA-C-013": "B",
+      "BCA-C-014": "A",
+      "BCA-C-015": "B",
+      "BCA-C-016": "C",
+      "BCA-C-017": "C"
+    }
+  },
+  "implementationNotes": [
+    "Authoring/reference JSON only; it does not itself add practical execution or grading support to the application.",
+    "Additional 15 questions are alternatives, not extra marks in the exam.",
+    "Keep answers, isCorrect flags, explanations and practical reference solutions server-side; never expose them in student-facing payloads.",
+    "Practical tasks are retained because they are present in the supplied source. Confirm the platform supports their execution and partial marking before live import."
+  ]
+}

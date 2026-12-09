@@ -11,8 +11,14 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { QuestionContent } from '@/components/content/question-content';
 import { InlineContent } from '@/components/content/inline-content';
 import { LiveCodePreview } from '@/components/exam/live-code-preview';
+import { CCodeRunner } from '@/components/exam/c-code-runner';
 import { resolvePracticalCode } from '@/lib/preview/build-preview-document';
 import { formatTimeRemaining } from '@/lib/utils';
+import {
+  buildFocusIncidentId,
+  shouldReportWindowBlur,
+  type FocusTriggerKind,
+} from '@/lib/session/focus-monitor';
 import {
   attachExamNavigationGuards,
   exitBrowserFullscreenSafely,
@@ -141,6 +147,7 @@ export default function TakeExamPage({
   const isMountedRef = useRef<boolean>(true);
   const isTerminalSessionRef = useRef<boolean>(false);
   const isNavGuardActiveRef = useRef<boolean>(false);
+  const isSubmittingRef = useRef<boolean>(false);
 
   // Focus mode & connectivity UX states
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -636,13 +643,16 @@ export default function TakeExamPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [submissionId, isSubmitted, liveSession?.heartbeatIntervalSeconds, liveSession?.sessionStatus]);
 
-  // 4. Focus Mode: Browser Fullscreen + Page Visibility API Violation Listeners
+  // 4. Focus Mode: Fullscreen + Page Visibility + Debounced Window Focus Loss Listeners
   useEffect(() => {
     if (!submissionId || isSubmitted || !liveSession?.focusMode?.enabled) return;
 
+    let blurTimer: ReturnType<typeof setTimeout> | null = null;
+
     const sendFocusEvent = async (
       type: 'tab_hidden' | 'tab_visible' | 'fullscreen_exited' | 'fullscreen_entered',
-      incidentId?: string
+      incidentId?: string,
+      trigger?: FocusTriggerKind
     ) => {
       try {
         const res = await fetch(`/api/submissions/${submissionId}/session`, {
@@ -653,6 +663,7 @@ export default function TakeExamPage({
             type,
             tabId: tabIdRef.current,
             incidentId,
+            trigger,
           }),
         });
         if (!res.ok) return;
@@ -675,8 +686,8 @@ export default function TakeExamPage({
             message:
               count === 1
                 ? isStrict
-                  ? 'Warning (1/2): Leaving fullscreen or switching tabs was recorded. A second violation will auto-submit your exam.'
-                  : 'Warning #1: Leaving fullscreen or switching tabs was recorded for your examination log.'
+                  ? 'Warning (1/2): Leaving fullscreen, switching tabs, or losing focus was recorded. A second violation will auto-submit your exam.'
+                  : 'Warning #1: Leaving fullscreen, switching tabs, or losing focus was recorded for your examination log.'
                 : `Violation #${count} recorded and flagged for instructor review.`,
             count,
             severity: count >= 2 ? 'flagged' : 'warning',
@@ -687,9 +698,17 @@ export default function TakeExamPage({
       }
     };
 
+    const clearBlurTimer = () => {
+      if (blurTimer) {
+        clearTimeout(blurTimer);
+        blurTimer = null;
+      }
+    };
+
     const handleVisibilityChange = () => {
       if (
         isTerminalSessionRef.current ||
+        isSubmittingRef.current ||
         liveSession.examPaused ||
         liveSession.sessionStatus === 'paused' ||
         liveSession.sessionStatus === 'suspended' ||
@@ -700,14 +719,55 @@ export default function TakeExamPage({
         return;
       }
 
+      clearBlurTimer();
+
       if (document.hidden) {
         if (!isTabHiddenRef.current) {
           isTabHiddenRef.current = true;
-          void sendFocusEvent('tab_hidden', `vis-${Date.now()}`);
+          void sendFocusEvent(
+            'tab_hidden',
+            buildFocusIncidentId('vis'),
+            'visibility_hidden'
+          );
         }
       } else if (isTabHiddenRef.current) {
         isTabHiddenRef.current = false;
-        void sendFocusEvent('tab_visible');
+        void sendFocusEvent('tab_visible', undefined, 'visibility_visible');
+      }
+    };
+
+    const handleWindowBlur = () => {
+      clearBlurTimer();
+      // Debounce briefly so transient focus flickers (e.g. iframe click, fullscreen prompt)
+      // or document.hidden handled by visibilitychange do not trigger false positives.
+      blurTimer = setTimeout(() => {
+        blurTimer = null;
+        if (isTabHiddenRef.current) return;
+        const shouldReport = shouldReportWindowBlur({
+          isTerminal: isTerminalSessionRef.current,
+          isPaused: Boolean(liveSession.examPaused || liveSession.sessionStatus === 'paused'),
+          isSuspended: liveSession.sessionStatus === 'suspended',
+          isDisqualified: liveSession.sessionStatus === 'disqualified',
+          supersededByNewTab: Boolean(liveSession.supersededByNewTab),
+          requiresFullscreenEntry,
+          suppressFullscreenTransition: suppressFsEventRef.current,
+          isSubmitting: isSubmittingRef.current,
+          hasDocumentFocus: typeof document.hasFocus === 'function' ? document.hasFocus() : false,
+          isDocumentHidden: document.hidden,
+          activeElementTagName: document.activeElement?.tagName ?? null,
+        });
+        if (!shouldReport) return;
+
+        isTabHiddenRef.current = true;
+        void sendFocusEvent('tab_hidden', buildFocusIncidentId('blur'), 'window_blur');
+      }, 250);
+    };
+
+    const handleWindowFocus = () => {
+      clearBlurTimer();
+      if (isTabHiddenRef.current && !document.hidden) {
+        isTabHiddenRef.current = false;
+        void sendFocusEvent('tab_visible', undefined, 'window_focus');
       }
     };
 
@@ -717,7 +777,14 @@ export default function TakeExamPage({
         setIsFullscreen(activeFs);
       }
 
-      if (suppressFsEventRef.current || requiresFullscreenEntry || isTerminalSessionRef.current) return;
+      if (
+        suppressFsEventRef.current ||
+        requiresFullscreenEntry ||
+        isTerminalSessionRef.current ||
+        isSubmittingRef.current
+      ) {
+        return;
+      }
       if (
         liveSession.examPaused ||
         liveSession.sessionStatus === 'paused' ||
@@ -729,17 +796,22 @@ export default function TakeExamPage({
       }
 
       if (!activeFs && liveSession.focusMode.requireFullscreen) {
-        void sendFocusEvent('fullscreen_exited', `fs-${Date.now()}`);
+        void sendFocusEvent('fullscreen_exited', buildFocusIncidentId('fs'), 'fullscreen_exit');
       } else if (activeFs) {
-        void sendFocusEvent('fullscreen_entered');
+        void sendFocusEvent('fullscreen_entered', undefined, 'fullscreen_enter');
       }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('focus', handleWindowFocus);
     return () => {
+      clearBlurTimer();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('focus', handleWindowFocus);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -1031,6 +1103,7 @@ export default function TakeExamPage({
   // Final submission
   const submitFinalExam = async () => {
     if (!submissionId || isSubmitting || isTerminalSessionRef.current) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setErrorMsg(null);
 
@@ -1054,12 +1127,14 @@ export default function TakeExamPage({
       if (isMountedRef.current) {
         setSubmissionReceipt(data.submission || submission);
         setShowConfirmModal(false);
+        isSubmittingRef.current = false;
         setIsSubmitting(false);
         setIsSubmitted(true);
       }
     } catch (err: any) {
       if (isMountedRef.current) {
         setErrorMsg(err.message || 'Error submitting examination.');
+        isSubmittingRef.current = false;
         setIsSubmitting(false);
         setShowConfirmModal(false);
       }
@@ -2083,76 +2158,148 @@ export default function TakeExamPage({
                 </div>
               )}
 
-              {/* Type 8: Practical Coding Challenge with Sandboxed Preview */}
-              {currentQuestion.type === 'practical' && (
-                <div className="space-y-4">
-                  {/* Editor Tabs & Preview Refresh */}
-                  <div className="flex items-center justify-between border-b border-gray-200 pb-2">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setPracticalTab('html')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${practicalTab === 'html'
-                          ? 'bg-[#05192F] text-white'
-                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                          }`}
-                      >
-                        HTML
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPracticalTab('css')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${practicalTab === 'css'
-                          ? 'bg-[#05192F] text-white'
-                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                          }`}
-                      >
-                        CSS
-                      </button>
-                    </div>
+              {/* Type 8: Practical Coding Challenge (HTML/CSS with Sandboxed Preview or C Code Editor) */}
+              {currentQuestion.type === 'practical' && (() => {
+                const isCPractical =
+                  currentQuestion.codeLanguage === 'c' || currentQuestion.domain === 'c';
 
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="gap-1.5 text-xs h-8"
-                      onClick={() => setPreviewRefreshCounter((prev) => prev + 1)}
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" /> Refresh Preview
-                    </Button>
-                  </div>
-
-                  {/* Split Editor and Preview Grid */}
-                  <div className="grid md:grid-cols-2 gap-4">
-                    {/* Code Editor Panel */}
-                    <div className="flex flex-col border border-gray-300 rounded-xl overflow-hidden bg-gray-900">
-                      <div className="px-3 py-1.5 bg-gray-800 text-[11px] font-mono text-gray-300 flex items-center justify-between">
-                        <span>{practicalTab.toUpperCase()} Editor</span>
+                if (isCPractical) {
+                  return (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-2">
+                        <div className="flex items-center gap-2">
+                          <span className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#05192F] text-white font-mono">
+                            main.c
+                          </span>
+                          <span className="text-xs text-gray-500">
+                            C Programming Source Code
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-md">
+                          Saved automatically &bull; Reviewed by instructor
+                        </span>
                       </div>
-                      <textarea
-                        aria-label={`${practicalTab.toUpperCase()} Code Editor`}
-                        spellCheck={false}
-                        className="w-full h-64 p-3 bg-gray-900 text-gray-100 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-blue-400 resize-y"
-                        value={practicalTab === 'html' ? currentPracticalCode.html : currentPracticalCode.css}
-                        onChange={(e) => handlePracticalChange(practicalTab, e.target.value)}
-                        placeholder={`Write your ${practicalTab.toUpperCase()} code here...`}
+
+                      <div className="grid md:grid-cols-3 gap-4">
+                        <div className="md:col-span-2 flex flex-col border border-gray-300 rounded-xl overflow-hidden bg-gray-900">
+                          <div className="px-3 py-1.5 bg-gray-800 text-[11px] font-mono text-gray-300 flex items-center justify-between">
+                            <span>C Code Editor (main.c)</span>
+                            <span className="text-gray-400">ISO C / stdio.h</span>
+                          </div>
+                          <textarea
+                            aria-label="C Code Editor (main.c)"
+                            spellCheck={false}
+                            className="w-full h-72 p-3 bg-gray-900 text-gray-100 font-mono text-xs leading-relaxed focus:outline-none focus:ring-1 focus:ring-blue-400 resize-y"
+                            value={currentPracticalCode.html}
+                            onChange={(e) => handlePracticalChange('html', e.target.value)}
+                            placeholder="Write your C program here (include #include <stdio.h> and int main())..."
+                          />
+                        </div>
+
+                        <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-3 text-xs text-slate-700">
+                          <div className="font-bold text-slate-900 text-sm">Submission Guidelines</div>
+                          <p className="leading-relaxed">
+                            Write your complete C program inside the editor. Your code is autosaved to your attempt automatically.
+                          </p>
+                          <p className="leading-relaxed text-slate-600">
+                            Use the <strong>Run Code</strong> console below to compile and test your program (including <code className="font-mono">scanf</code> standard input) inside an isolated browser sandbox. Final grading remains manual by the instructor against the rubric criteria.
+                          </p>
+                          {currentQuestion.practicalCriteria && currentQuestion.practicalCriteria.length > 0 && (
+                            <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                              <div className="font-semibold text-slate-800">Marking Criteria</div>
+                              <ul className="space-y-1">
+                                {currentQuestion.practicalCriteria.map((crit) => (
+                                  <li key={crit.id} className="flex items-start justify-between gap-2 text-[11px]">
+                                    <span className="text-slate-600">{crit.description}</span>
+                                    <span className="font-mono font-semibold text-slate-800 shrink-0">
+                                      {crit.marks}m
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <CCodeRunner
+                        code={currentPracticalCode.html}
+                        questionId={currentQuestion.id}
                       />
                     </div>
+                  );
+                }
 
-                    {/* Sandboxed Live Preview Panel */}
-                    <LiveCodePreview
-                      key={currentQuestion.id}
-                      html={currentPracticalCode.html}
-                      css={currentPracticalCode.css}
-                      previewKey={currentQuestion.id}
-                      refreshTrigger={previewRefreshCounter}
-                      title="Code Preview"
-                      headerLabel="Browser Preview (Isolated Sandbox)"
-                      heightClassName="h-64"
-                    />
+                return (
+                  <div className="space-y-4">
+                    {/* Editor Tabs & Preview Refresh */}
+                    <div className="flex items-center justify-between border-b border-gray-200 pb-2">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPracticalTab('html')}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${practicalTab === 'html'
+                            ? 'bg-[#05192F] text-white'
+                            : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                            }`}
+                        >
+                          HTML
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPracticalTab('css')}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${practicalTab === 'css'
+                            ? 'bg-[#05192F] text-white'
+                            : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                            }`}
+                        >
+                          CSS
+                        </button>
+                      </div>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="gap-1.5 text-xs h-8"
+                        onClick={() => setPreviewRefreshCounter((prev) => prev + 1)}
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" /> Refresh Preview
+                      </Button>
+                    </div>
+
+                    {/* Split Editor and Preview Grid */}
+                    <div className="grid md:grid-cols-2 gap-4">
+                      {/* Code Editor Panel */}
+                      <div className="flex flex-col border border-gray-300 rounded-xl overflow-hidden bg-gray-900">
+                        <div className="px-3 py-1.5 bg-gray-800 text-[11px] font-mono text-gray-300 flex items-center justify-between">
+                          <span>{practicalTab.toUpperCase()} Editor</span>
+                        </div>
+                        <textarea
+                          aria-label={`${practicalTab.toUpperCase()} Code Editor`}
+                          spellCheck={false}
+                          className="w-full h-64 p-3 bg-gray-900 text-gray-100 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-blue-400 resize-y"
+                          value={practicalTab === 'html' ? currentPracticalCode.html : currentPracticalCode.css}
+                          onChange={(e) => handlePracticalChange(practicalTab, e.target.value)}
+                          placeholder={`Write your ${practicalTab.toUpperCase()} code here...`}
+                        />
+                      </div>
+
+                      {/* Sandboxed Live Preview Panel */}
+                      <LiveCodePreview
+                        key={currentQuestion.id}
+                        html={currentPracticalCode.html}
+                        css={currentPracticalCode.css}
+                        previewKey={currentQuestion.id}
+                        refreshTrigger={previewRefreshCounter}
+                        title="Code Preview"
+                        headerLabel="Browser Preview (Isolated Sandbox)"
+                        heightClassName="h-64"
+                      />
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Type 9: Descriptive Written Response (Minimal Focused UX) */}
               {currentQuestion.type === 'descriptive' && (() => {

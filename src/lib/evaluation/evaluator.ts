@@ -605,6 +605,7 @@ export function evaluateSubmission(
     studentReference?: string;
     passingPercentage?: number;
     practicalGrades?: Record<string, PracticalGradeRecord>;
+    overallFeedback?: string;
     sections?: ExamSection[];
   }
 ): SubmissionEvaluationReport {
@@ -912,6 +913,9 @@ export function evaluateSubmission(
     passed,
     evaluationStatus,
     isPendingReview,
+    ...(typeof meta.overallFeedback === 'string' && meta.overallFeedback.trim().length > 0
+      ? { overallFeedback: meta.overallFeedback.trim() }
+      : {}),
     questionResults,
     summary: {
       totalQuestions: questions.length,

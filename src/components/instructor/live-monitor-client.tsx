@@ -150,8 +150,17 @@ function describeEvent(ev: SessionEvent): string {
     case 'fullscreen_exited':
       return 'Exited fullscreen mode';
     case 'tab_hidden':
+      if (meta.trigger === 'window_blur') {
+        return 'Window focus lost (switched away or minimized)';
+      }
+      if (meta.trigger === 'visibility_hidden') {
+        return 'Switched browser tab / minimized window';
+      }
       return 'Switched tab / hid examination window';
     case 'tab_visible':
+      if (meta.trigger === 'window_focus') {
+        return 'Window focus restored';
+      }
       return 'Returned to examination window';
     case 'navigation_attempt':
       return `Blocked browser navigation attempt (${String(meta.trigger || 'history/shortcut')})`;
@@ -357,9 +366,12 @@ export function LiveMonitorClient({
 
   const { exam, config, overview, recentEvents } = data;
   const elapsedSinceFetchSec = Math.max(0, Math.floor((nowMs - fetchedAtMs) / 1000));
-  const examQuestionCount = exam.sections
-    ? exam.sections.reduce((acc, sec) => acc + sec.questionIds.length, 0)
-    : exam.questionIds?.length ?? 0;
+  const examQuestionCount =
+    exam.id === 'exam-bca-internship-final-v1'
+      ? 44
+      : exam.sections
+      ? exam.sections.reduce((acc, sec) => acc + sec.questionIds.length, 0)
+      : exam.questionIds?.length ?? 0;
 
   return (
     <div className="space-y-6 pb-16">
