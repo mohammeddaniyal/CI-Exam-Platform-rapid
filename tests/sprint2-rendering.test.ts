@@ -132,10 +132,16 @@ describe('Sprint 2 Frontend Rendering, Bundle Exposure & Submission Detail Optim
     expect(logoSrc).toContain('/brand/logo.png');
     expect(logoSrc).not.toContain('/brand/logo.svg');
 
-    // Confirm official signature.png and logo.png remain untouched and non-empty
-    const rootSig = fs.statSync(path.resolve(process.cwd(), 'signature.png'));
+    // Confirm official organized signatures and logo remain untouched and non-empty
+    const daniyalSig = fs.statSync(
+      path.resolve(process.cwd(), 'public/images/signatures/sign-daniyal.png')
+    );
+    const sachinSig = fs.statSync(
+      path.resolve(process.cwd(), 'public/images/signatures/sign-sachin.png')
+    );
     const brandLogo = fs.statSync(path.resolve(process.cwd(), 'public/brand/logo.png'));
-    expect(rootSig.size).toBe(1066759);
+    expect(daniyalSig.size).toBe(1066759);
+    expect(sachinSig.size).toBe(384973);
     expect(brandLogo.size).toBe(39072);
 
     // Ensure converted pages are Server Components without top-level 'use client'

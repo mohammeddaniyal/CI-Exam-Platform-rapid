@@ -12,8 +12,8 @@ interface LogoProps {
 
 /**
  * Shared Code Impact brand lockup using the official wordmark derived strictly
- * from root logo-text.jpeg on dark navy (#0A1A2B), while preserving /brand/logo.png
- * for square icon contexts.
+ * from public/images/brand/logo-text.jpeg on dark navy (#0A1A2B), while preserving
+ * /brand/logo.png for square icon contexts.
  */
 export function CodeImpactLogo({
   variant = 'full',

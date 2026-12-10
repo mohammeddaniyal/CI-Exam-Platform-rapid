@@ -264,8 +264,8 @@ describe('Final UI Refinement: Minimal Descriptive Answer UX, Length Caps & Offi
   });
 
   it('uses the official Code Impact wordmark on matching dark navy (#0A1A2B) surfaces across all branded pages and report PDFs', async () => {
-    // Original source JPEG and square icon PNG preserved untouched
-    expect(fs.existsSync(path.resolve(process.cwd(), 'logo-text.jpeg'))).toBe(true);
+    // Original source JPEG under public/images/brand/ and square icon PNG preserved untouched
+    expect(fs.existsSync(path.resolve(process.cwd(), 'public/images/brand/logo-text.jpeg'))).toBe(true);
     const wordmarkAsset = getOfficialWordmarkAsset();
     expect(wordmarkAsset).not.toBeNull();
     expect(wordmarkAsset!.widthPx).toBe(505);

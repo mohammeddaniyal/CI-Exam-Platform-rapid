@@ -7,7 +7,8 @@ module.exports = (phase) => ({
   reactStrictMode: true,
   outputFileTracingIncludes: {
     '/api/reports/[submissionId]': [
-      './signature.png',
+      './public/images/signatures/sign-daniyal.png',
+      './public/images/signatures/sign-sachin.png',
       './public/brand/logo.png',
       './public/brand/logo-wordmark-navy.png',
     ],

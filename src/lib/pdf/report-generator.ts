@@ -5,9 +5,23 @@ import { SubmissionEvaluationReport, QuestionEvaluationResult, SectionBreakdownI
 import { Exam, ExamSubmission } from '@/types/exam';
 import { buildStudentReportDiagnostics, CurriculumTopicGroup } from '@/lib/pdf/student-report-diagnostics';
 
+export interface ReportInstructorContext {
+  instructorId?: string | null;
+  displayName?: string | null;
+  designation?: string | null;
+  organization?: string | null;
+  /** When true, the conducting instructor could not be verified safely; suppress personal signature images. */
+  unresolved?: boolean;
+}
+
 export interface StudentReportRenderOptions {
   examDate?: string;
   issuedDate?: string;
+  instructor?: ReportInstructorContext;
+}
+
+export interface InstructorReportRenderOptions {
+  instructor?: ReportInstructorContext;
 }
 
 /**
@@ -16,7 +30,7 @@ export interface StudentReportRenderOptions {
  * Strict Standards:
  * - Brand: "Code Impact" only (never "Academy").
  * - Authentic Brand Colors: Midnight Navy (#05192F) and Impact Orange (#FF5800).
- * Official Brand Integration from logo-text.jpeg / public/brand/logo-wordmark-navy.png.
+ * Official Brand Integration from public/images/brand/logo-text.jpeg / public/brand/logo-wordmark-navy.png.
  * - Deterministic: all marks from saved submission evaluation.
  * - Clear warning banners if practical grading is pending.
  * - Complete section-wise statistics separating objective from practical.
@@ -36,6 +50,23 @@ export const OFFICIAL_INSTRUCTOR_IDENTITY = {
   organization: 'Code Impact',
 } as const;
 
+export const INSTRUCTOR_SIGNATURE_REGISTRY = {
+  'inst-daniyal': {
+    instructorId: 'inst-daniyal',
+    name: 'Mohammed Daniyal',
+    designation: 'Lead Instructor & Examination Coordinator',
+    organization: 'Code Impact',
+    signatureRelativePath: 'public/images/signatures/sign-daniyal.png',
+  },
+  'inst-sachin': {
+    instructorId: 'inst-sachin',
+    name: 'Sachin Sharma',
+    designation: 'Instructor & Examination Coordinator',
+    organization: 'Code Impact',
+    signatureRelativePath: 'public/images/signatures/sign-sachin.png',
+  },
+} as const;
+
 export interface SignatureAsset {
   dataUri: string;
   widthPx: number;
@@ -43,7 +74,7 @@ export interface SignatureAsset {
   aspectRatio: number;
 }
 
-function readPngDimensions(buffer: Buffer): { width: number; height: number } {
+function readPngDimensions(buffer: Buffer, assetLabel = 'signature PNG'): { width: number; height: number } {
   const isPng =
     buffer.length >= 24 &&
     buffer[0] === 0x89 &&
@@ -51,12 +82,12 @@ function readPngDimensions(buffer: Buffer): { width: number; height: number } {
     buffer[2] === 0x4e &&
     buffer[3] === 0x47;
   if (!isPng) {
-    throw new Error('Official signature file signature.png is not a valid PNG image.');
+    throw new Error(`Official signature file ${assetLabel} is not a valid PNG image.`);
   }
   const width = buffer.readUInt32BE(16);
   const height = buffer.readUInt32BE(20);
   if (width <= 0 || height <= 0) {
-    throw new Error('Official signature file signature.png has invalid PNG dimensions.');
+    throw new Error(`Official signature file ${assetLabel} has invalid PNG dimensions.`);
   }
   return { width, height };
 }
@@ -104,16 +135,57 @@ export function getOfficialWordmarkAsset(): BrandWordmarkAsset | null {
   return null;
 }
 
+function resolveKnownInstructorKey(
+  instructor?: ReportInstructorContext
+): keyof typeof INSTRUCTOR_SIGNATURE_REGISTRY | null {
+  if (!instructor) {
+    // Legacy session-less V1 exams (pre-session HTML/CSS assessments) default to Lead Instructor
+    return 'inst-daniyal';
+  }
+  if (instructor.unresolved) {
+    return null;
+  }
+
+  const normalizedId = (instructor.instructorId || '').trim().toLowerCase();
+  if (normalizedId === 'inst-daniyal' || normalizedId === 'auth-inst-daniyal') {
+    return 'inst-daniyal';
+  }
+  if (normalizedId === 'inst-sachin' || normalizedId === 'auth-inst-sachin') {
+    return 'inst-sachin';
+  }
+  if (normalizedId.length > 0) {
+    // Explicit unknown/unmapped instructor ID (e.g. demo or unrecognized coordinator) must not display another instructor's signature
+    return null;
+  }
+
+  const normalizedName = (instructor.displayName || '').trim().toLowerCase();
+  if (normalizedName.includes('daniyal')) {
+    return 'inst-daniyal';
+  }
+  if (normalizedName.includes('sachin')) {
+    return 'inst-sachin';
+  }
+  return null;
+}
+
 /**
- * Reads the current root-level signature.png freshly at PDF generation time
- * so updated signature assets are always embedded without stale memory caching.
+ * Reads the instructor-specific signature PNG freshly from public/images/signatures/
+ * at PDF generation time without stale memory caching.
  */
-export function getSignatureAsset(): SignatureAsset | null {
+export function getSignatureAsset(
+  instructor?: string | ReportInstructorContext
+): SignatureAsset | null {
+  const ctx: ReportInstructorContext | undefined =
+    typeof instructor === 'string' ? { instructorId: instructor } : instructor;
+  const knownKey = resolveKnownInstructorKey(ctx);
+  if (!knownKey) return null;
+
+  const relPath = INSTRUCTOR_SIGNATURE_REGISTRY[knownKey].signatureRelativePath;
   try {
-    const signaturePath = path.resolve(process.cwd(), 'signature.png');
+    const signaturePath = path.resolve(process.cwd(), relPath);
     if (fs.existsSync(signaturePath)) {
       const buffer = fs.readFileSync(signaturePath);
-      const { width, height } = readPngDimensions(buffer);
+      const { width, height } = readPngDimensions(buffer, relPath);
       return {
         dataUri: `data:image/png;base64,${buffer.toString('base64')}`,
         widthPx: width,
@@ -127,8 +199,33 @@ export function getSignatureAsset(): SignatureAsset | null {
   return null;
 }
 
+function resolveAuthorizationIdentity(instructor?: ReportInstructorContext): {
+  name: string;
+  designation: string;
+  organization: string;
+  signature: SignatureAsset | null;
+} {
+  const knownKey = resolveKnownInstructorKey(instructor);
+  if (knownKey) {
+    const entry = INSTRUCTOR_SIGNATURE_REGISTRY[knownKey];
+    return {
+      name: instructor?.displayName?.trim() || entry.name,
+      designation: instructor?.designation?.trim() || entry.designation,
+      organization: instructor?.organization?.trim() || entry.organization,
+      signature: getSignatureAsset({ instructorId: entry.instructorId }),
+    };
+  }
+
+  return {
+    name: instructor?.displayName?.trim() || 'Code Impact Examination Board',
+    designation: instructor?.designation?.trim() || 'Authorized Examination Coordinator',
+    organization: instructor?.organization?.trim() || OFFICIAL_INSTRUCTOR_IDENTITY.organization,
+    signature: null,
+  };
+}
+
 function addHeader(doc: jsPDF, title: string, subtitle: string): number {
-  // Full-width Midnight Navy institutional band matching logo-text.jpeg (#0A1A2B)
+  // Full-width Midnight Navy institutional band matching public/images/brand/logo-text.jpeg (#0A1A2B)
   const bannerHeight = 21.5;
   doc.setFillColor(10, 26, 43); // #0A1A2B
   doc.rect(0, 0, PAGE_WIDTH, bannerHeight, 'F');
@@ -214,12 +311,12 @@ function checkPageBreak(doc: jsPDF, currentY: number, neededSpace: number): numb
 
 /**
  * Renders the final Authorization Block consistently across all generated PDF reports.
- * Embeds the exact, unmodified signature.png at its native aspect ratio.
+ * Embeds the conducting instructor's unmodified signature PNG at its native aspect ratio.
  */
 function addAuthorizationSection(
   doc: jsPDF,
   currentY: number,
-  meta: { studentReference?: string; issuedDate?: string }
+  meta: { studentReference?: string; issuedDate?: string; instructor?: ReportInstructorContext }
 ): number {
   const blockHeight = 45;
   let y = currentY + 3;
@@ -241,28 +338,36 @@ function addAuthorizationSection(
   doc.setTextColor(0, 80, 117); // #005075
   doc.text('Authorized By', MARGIN + 7, y + 6);
 
-  // Render exact untouched signature.png preserving natural proportions at generation time
-  const signature = getSignatureAsset();
-  const sigMaxHeight = 19; // mm — sized cleanly for clear printed legibility without distortion
+  // Render exact untouched instructor signature PNG preserving natural proportions at generation time
+  const resolvedAuth = resolveAuthorizationIdentity(meta.instructor);
+  const signature = resolvedAuth.signature;
+  const sigBoxHeight = 19; // mm — fixed vertical slot preserving block layout consistency
+  const sigMaxWidth = 72; // mm — cleanly within the 81mm signature line
   const sigY = y + 7.5;
   const sigX = MARGIN + 7;
 
   if (signature) {
-    const sigWidth = Number((sigMaxHeight * signature.aspectRatio).toFixed(2));
+    let sigHeight = sigBoxHeight;
+    let sigWidth = Number((sigHeight * signature.aspectRatio).toFixed(2));
+    if (sigWidth > sigMaxWidth) {
+      sigWidth = sigMaxWidth;
+      sigHeight = Number((sigWidth / signature.aspectRatio).toFixed(2));
+    }
+    const centeredSigY = sigY + (sigBoxHeight - sigHeight) / 2;
     doc.addImage(
       signature.dataUri,
       'PNG',
       sigX,
-      sigY,
+      centeredSigY,
       sigWidth,
-      sigMaxHeight,
+      sigHeight,
       undefined,
       'FAST'
     );
   }
 
   // Baseline rule beneath the signature
-  const ruleY = sigY + sigMaxHeight + 0.5;
+  const ruleY = sigY + sigBoxHeight + 0.5;
   doc.setDrawColor(203, 213, 225); // slate-300
   doc.setLineWidth(0.35);
   doc.line(MARGIN + 7, ruleY, MARGIN + 88, ruleY);
@@ -271,19 +376,19 @@ function addAuthorizationSection(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(5, 25, 47); // #05192F
-  doc.text(OFFICIAL_INSTRUCTOR_IDENTITY.name, MARGIN + 7, ruleY + 4.5);
+  doc.text(resolvedAuth.name, MARGIN + 7, ruleY + 4.5);
 
   // Official Designation
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(51, 65, 85); // slate-700
-  doc.text(OFFICIAL_INSTRUCTOR_IDENTITY.designation, MARGIN + 7, ruleY + 9);
+  doc.text(resolvedAuth.designation, MARGIN + 7, ruleY + 9);
 
   // Issuing Organization
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(255, 88, 0); // #FF5800
-  doc.text(OFFICIAL_INSTRUCTOR_IDENTITY.organization, MARGIN + 7, ruleY + 13.5);
+  doc.text(resolvedAuth.organization, MARGIN + 7, ruleY + 13.5);
 
   // Right-aligned official verification metadata (strictly from report facts)
   const rightX = PAGE_WIDTH - MARGIN - 6;
@@ -295,7 +400,7 @@ function addAuthorizationSection(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(5, 25, 47);
-  doc.text(OFFICIAL_INSTRUCTOR_IDENTITY.organization, rightX, y + 15, { align: 'right' });
+  doc.text(resolvedAuth.organization, rightX, y + 15, { align: 'right' });
 
   if (meta.studentReference) {
     doc.setFont('helvetica', 'normal');
@@ -1533,6 +1638,7 @@ export function generateStudentReportPDF(
   addAuthorizationSection(doc, y, {
     studentReference: report.studentReference || report.studentId,
     issuedDate: issuedDateStr,
+    instructor: options?.instructor,
   });
 
   // Add Footers across all generated pages
@@ -1552,7 +1658,8 @@ export function generateStudentReportPDF(
 export function generateInstructorReportPDF(
   report: SubmissionEvaluationReport,
   exam: Exam,
-  submission: ExamSubmission
+  submission: ExamSubmission,
+  options?: InstructorReportRenderOptions
 ): Uint8Array {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -1769,6 +1876,7 @@ export function generateInstructorReportPDF(
   addAuthorizationSection(doc, y, {
     studentReference: submission.studentReference || submission.studentId,
     issuedDate: auditIssuedDate,
+    instructor: options?.instructor,
   });
 
   // Add Footers to all pages

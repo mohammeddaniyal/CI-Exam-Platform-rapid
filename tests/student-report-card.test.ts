@@ -223,9 +223,11 @@ describe('Student Examination Report Card Refinement (Iteration 2)', () => {
     expect((raw.match(/\bc\b/g) || []).length).toBeGreaterThan(50);
   });
 
-  it('reads current root signature.png cleanly at generation time without stale caching and keeps short recommendation lists together', async () => {
-    const rawSig = fs.readFileSync(path.resolve(process.cwd(), 'signature.png'));
-    const asset = getSignatureAsset();
+  it('reads current organized signature asset cleanly at generation time without stale caching and keeps short recommendation lists together', async () => {
+    const rawSig = fs.readFileSync(
+      path.resolve(process.cwd(), 'public/images/signatures/sign-daniyal.png')
+    );
+    const asset = getSignatureAsset('inst-daniyal');
     expect(asset).not.toBeNull();
     expect(asset!.dataUri).toBe(`data:image/png;base64,${rawSig.toString('base64')}`);
 
